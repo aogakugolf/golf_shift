@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shift-app-v47';
+const CACHE_NAME = 'shift-app-v48';
 const ASSETS = ['./', './index.html', './app.js', './firebase-config.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

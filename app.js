@@ -952,11 +952,11 @@ function renderContent() {
       if (item.type === 'free') {
         actions = `<button class="btn-action btn-cancel" data-action="remove-free" data-index="${index}">削除</button>`;
       } else if (item.type === 'transfer' || item.type === 'special_transfer') {
-        // 振替し直しは今いる日が当日でなければ可。取消は元の日・今いる日のどちらも当日でなければ可
+        // 振替し直しは今いる日が当日でなければ可。取消は getCancelBlockMsg の条件（振替元が当日でも上限未満なら可）
         const retransferBtn = isSameDayLocked(selectedDateStr)
           ? ''
           : `<button class="btn-action" data-action="reschedule" data-index="${index}">振替し直す</button>`;
-        const cancelBtn = isSameDayLocked(selectedDateStr, item.originDate)
+        const cancelBtn = getCancelBlockMsg(item.originDate, selectedDateStr)
           ? ''
           : `<button class="btn-action btn-cancel" data-action="cancel-transfer" data-index="${index}">振替取消</button>`;
         actions = (retransferBtn || cancelBtn) ? retransferBtn + cancelBtn : specialBtn;
@@ -1122,7 +1122,7 @@ function transferCardHtml(t) {
       <div class="transfer-card">
         <div class="transfer-card-header">
           <span class="transfer-member-name">${esc(t.name)}</span>
-          ${canOperateOn(t.name) && !isSameDayLocked(t.originDate, t.targetDate) ? `<button class="btn-action btn-cancel" data-hist-cancel data-name="${esc(t.name)}" data-origin="${esc(t.originDate)}" data-target="${esc(t.targetDate)}">取消</button>` : ''}
+          ${canOperateOn(t.name) && !getCancelBlockMsg(t.originDate, t.targetDate) ? `<button class="btn-action btn-cancel" data-hist-cancel data-name="${esc(t.name)}" data-origin="${esc(t.originDate)}" data-target="${esc(t.targetDate)}">取消</button>` : ''}
         </div>
         <div class="transfer-route">
           <span class="date-pill origin">${esc(t.originDate)}</span>
@@ -1324,12 +1324,12 @@ function renderMyShift() {
                 ⇄ この日を振替する
               </button>${detailBtn}`;
           } else if (isTransfer) {
-            // 振替し直しは今いる日が当日でなければ可。取消は元の日・今いる日のどちらも当日でなければ可
+            // 振替し直しは今いる日が当日でなければ可。取消は getCancelBlockMsg の条件（振替元が当日でも上限未満なら可）
             const retransferBtn = !isSameDayLocked(dateStr) && item.originDate ? `
               <button class="btn-reschedule-quick" onclick="openQuickRescheduleModal('${esc(dateStr)}')">
                 ⇄ 振替し直す
               </button>` : '';
-            const cancelBtn = !isSameDayLocked(dateStr, item.originDate) ? `
+            const cancelBtn = !getCancelBlockMsg(item.originDate, dateStr) ? `
               <button class="btn-action btn-cancel" style="font-size:12px;" onclick="cancelReschedule({ name: '${esc(currentMemberName)}', originDate: '${esc(item.originDate || '')}', type: '${esc(item.type)}' }, '${esc(dateStr)}')">
                 振替取消（${esc(item.originDate || '元の日')}に戻す）
               </button>` : '';
@@ -1781,13 +1781,25 @@ function checkNotFixedDay(targetDate, name) {
 }
 
 /* ---- 当日ロック ----
-   当日（以前）の枠からの振替・当日が絡む振替取消は不可（admin除く）。当日への振替と特例申請は可。 */
+   当日（以前）の枠からの振替は不可（admin除く）。当日への振替と特例申請は可。振替取消は getCancelBlockMsg を参照。 */
 const SAME_DAY_LOCK_MSG = '当日の振替・振替取消はできません。\n必要な場合は「特例申請」を行ってください。';
 
 function isSameDayLocked(...dates) {
   if (currentUserRole === 'admin') return false;
   const today = formatDate(new Date());
   return dates.some(d => d && d <= today);
+}
+
+// 振替取消（振替先 → 振替元へ戻す）ができない理由を返す（できるなら ''）。
+// 振替先が当日以前・振替元が過去なら不可。振替元が当日なら、その日の人数が上限未満のときだけ可（admin除く）
+function getCancelBlockMsg(originDate, targetDate) {
+  if (currentUserRole === 'admin') return '';
+  const today = formatDate(new Date());
+  if ((targetDate && targetDate <= today) || (originDate && originDate < today)) return SAME_DAY_LOCK_MSG;
+  if (originDate === today && getShiftObjectsForDate(originDate).length >= MAX_STAFF) {
+    return `振替元の ${originDate}（当日）は人数が上限（${MAX_STAFF}名）に達しているため、振替取消できません。`;
+  }
+  return '';
 }
 
 /* ---- 振替受付開始・受付時間 ----
@@ -2355,8 +2367,9 @@ async function cancelReschedule(item, targetDate = selectedDateStr) {
     alert('ご自身の振替のみ取り消せます。');
     return;
   }
-  if (isSameDayLocked(targetDate, item.originDate)) {
-    alert(SAME_DAY_LOCK_MSG);
+  const cancelBlock = getCancelBlockMsg(item.originDate, targetDate);
+  if (cancelBlock) {
+    alert(cancelBlock);
     return;
   }
   if (!(await askConfirm(`${item.name}さんの振替を取り消し、元に戻しますか？`))) return;
