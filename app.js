@@ -1104,11 +1104,12 @@ function getVisibleTransfers() {
   const transfers = [];
   Object.entries(overrides).forEach(([dateStr, obj]) => {
     (obj.added || []).forEach(item => {
-      if (typeof item === 'object' && item.type === 'transfer' && item.originDate) {
+      if (typeof item === 'object' && (item.type === 'transfer' || item.type === 'special_transfer') && item.originDate) {
         transfers.push({
           name: item.name,
           originDate: item.originDate,
-          targetDate: dateStr
+          targetDate: dateStr,
+          type: item.type
         });
       }
     });
@@ -1121,8 +1122,8 @@ function transferCardHtml(t) {
   return `
       <div class="transfer-card">
         <div class="transfer-card-header">
-          <span class="transfer-member-name">${esc(t.name)}</span>
-          ${canOperateOn(t.name) && !getCancelBlockMsg(t.originDate, t.targetDate) ? `<button class="btn-action btn-cancel" data-hist-cancel data-name="${esc(t.name)}" data-origin="${esc(t.originDate)}" data-target="${esc(t.targetDate)}">取消</button>` : ''}
+          <span class="transfer-member-name">${esc(t.name)}${t.type === 'special_transfer' ? '<span class="tag-type tag-special">特別振替</span>' : ''}</span>
+          ${canOperateOn(t.name) && !getCancelBlockMsg(t.originDate, t.targetDate) ? `<button class="btn-action btn-cancel" data-hist-cancel data-name="${esc(t.name)}" data-origin="${esc(t.originDate)}" data-target="${esc(t.targetDate)}" data-type="${esc(t.type || 'transfer')}">取消</button>` : ''}
         </div>
         <div class="transfer-route">
           <span class="date-pill origin">${esc(t.originDate)}</span>
@@ -1136,18 +1137,21 @@ function transferCardHtml(t) {
 function renderAllHistory() {
   const container = document.getElementById('all-history-list');
   if (!container) return;
-  const list = getVisibleTransfers().sort((a, b) => b.targetDate.localeCompare(a.targetDate));
-  if (list.length === 0) {
-    container.innerHTML = '<div class="empty-state">現在、振替の履歴はありません</div>';
-    return;
-  }
+  const list = getVisibleTransfers();
+  container.innerHTML = list.length === 0
+    ? '<div class="empty-state">現在、振替の履歴はありません</div>'
+    : monthGroupedHistoryHtml(list);
+}
+
+function monthGroupedHistoryHtml(transfers) {
+  const list = [...transfers].sort((a, b) => b.targetDate.localeCompare(a.targetDate));
   const byMonth = new Map();
   list.forEach(t => {
     const key = t.targetDate.slice(0, 7);
     if (!byMonth.has(key)) byMonth.set(key, []);
     byMonth.get(key).push(t);
   });
-  container.innerHTML = [...byMonth.entries()].map(([key, items]) => {
+  return [...byMonth.entries()].map(([key, items]) => {
     const [y, m] = key.split('-');
     return `
       <div style="margin-bottom:16px;">
@@ -1201,6 +1205,14 @@ function renderTransferHistory() {
 
   if (visible.length === 0 && !pendingHtml) {
     container.innerHTML = `<div class="empty-state">現在、振替の履歴はありません</div>`;
+    return;
+  }
+
+  // 管理者・幹部は全員分の振替（特別振替を含む）を最初から月別で全件表示
+  if (staff) {
+    container.innerHTML = pendingHtml + (visible.length
+      ? monthGroupedHistoryHtml(visible)
+      : '<div class="empty-state">現在、振替の履歴はありません</div>');
     return;
   }
 
@@ -2640,8 +2652,8 @@ if (allHistoryEl) {
   allHistoryEl.addEventListener('click', e => {
     const btn = e.target.closest('button[data-hist-cancel]');
     if (!btn) return;
-    const { name, origin, target } = btn.dataset;
-    cancelReschedule({ name, originDate: origin, type: 'transfer' }, target);
+    const { name, origin, target, type } = btn.dataset;
+    cancelReschedule({ name, originDate: origin, type: type === 'special_transfer' ? 'special_transfer' : 'transfer' }, target);
   });
 }
 
@@ -2657,8 +2669,8 @@ if (historyListEl) {
     }
     const btn = e.target.closest('button[data-hist-cancel]');
     if (!btn) return;
-    const { name, origin, target } = btn.dataset;
-    cancelReschedule({ name, originDate: origin, type: 'transfer' }, target);
+    const { name, origin, target, type } = btn.dataset;
+    cancelReschedule({ name, originDate: origin, type: type === 'special_transfer' ? 'special_transfer' : 'transfer' }, target);
   });
 }
 
