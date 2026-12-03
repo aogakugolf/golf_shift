@@ -2478,6 +2478,23 @@
     .count-closed {
       color: #546e7a;
       background: #e3e7ea;
+      /* 細い画面ではマス内で「練習／なし」に折り返す（列幅を押し広げない） */
+      white-space: normal;
+      line-height: 1.15;
+      text-align: center;
+      max-width: 100%;
+      border-radius: 8px;
+      padding: 2px 4px;
+    }
+
+    /* カレンダーの7列は常に等幅（中身の長さで一部の列が広がらないように） */
+    .calendar-grid-header,
+    .calendar-grid-body {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+
+    .cal-cell {
+      min-width: 0;
     }
 
     .cal-cell.is-closed {
