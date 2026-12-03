@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, deleteUser, sendPasswordResetEmail, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, onSnapshot, writeBatch, query, limit, orderBy } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, writeBatch, query, where, limit, orderBy, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig, LOGIN_EMAIL_DOMAIN } from './firebase-config.js';
 
 const app = initializeApp(firebaseConfig);
@@ -62,6 +62,8 @@ function sanitizeMaster(m) {
 
 /* ============ 状態 ============ */
 const TAB_VIEWS = { home: 'dashboard-view', calendar: 'calendar-view', history: 'history-view', menu: 'menu-view' };
+const APP_TITLES = { shift: 'オークラ振替連絡', practice: '練習ノート' };
+let appMode = null; // 'switcher'（機能切り替え画面）/ 'shift'（振替連絡）/ 'practice'（練習ノート）
 let currentTab = 'home'; // 下部タブで表示中の画面
 let masterConfig = clone(defaultMaster);
 let userDayRescheduleCounts = {};
@@ -375,9 +377,12 @@ async function applyAuthUser(user) {
     currentUserRole = null;
     currentMemberName = '';
     stopListeners();
+    stopPracticeListeners();
     pendingRequests = [];
     updateRoleUI();
-    showTab('home'); // 次にログインしたときはホームから
+    appMode = null; currentTab = 'home'; // 次にログインしたときは機能切り替え画面から
+    hideAllViews();
+    updateAppChrome();
     const loginId = document.getElementById('login-id');
     const loginPass = document.getElementById('login-pass');
     if (loginId) loginId.value = '';
@@ -442,15 +447,15 @@ async function applyAuthUser(user) {
   updateRoleUI();
   startListeners(role === 'admin' || role === 'executive');
   render();
+  showSwitcher(); // ログインしたらまず機能切り替え画面
 }
 
 function updateRoleUI() {
   const isAdmin = currentUserRole === 'admin';
   const isExec = currentUserRole === 'executive';
   const hasMenu = isAdmin || isExec;
-  // 下部タブはログイン中の全員に表示。管理系の項目（.staff-only）は admin / 幹部のみ
-  const tabBar = document.getElementById('tab-bar');
-  if (tabBar) tabBar.style.display = currentUserRole ? '' : 'none';
+  // 下部タブ・切替ボタンは今の機能に合わせて表示。管理系の項目（.staff-only）は admin / 幹部のみ
+  updateAppChrome();
   document.querySelectorAll('.staff-only').forEach(el => {
     el.style.display = hasMenu ? '' : 'none';
   });
@@ -1056,13 +1061,79 @@ function onCalendarDateClick(dateStr) {
   switchView('shift-detail', dateStr);
 }
 
-/* ---- 下部タブ ---- */
+/* ---- 機能切り替え・下部タブ ----
+   ログイン直後は機能切り替え画面。振替連絡を選ぶと下部タブ付きの画面、練習ノートを選ぶと練習ノート専用の画面になる */
 
-function setTabViewsVisible(activeTab) {
-  Object.entries(TAB_VIEWS).forEach(([tab, id]) => {
+function hideAllViews() {
+  [...Object.values(TAB_VIEWS), 'switcher-view', 'practice-view', 'shift-detail-view'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.style.display = tab === activeTab ? '' : 'none';
+    if (el) el.style.display = 'none';
   });
+  document.body.classList.remove('in-detail');
+}
+
+// アプリバーのタイトル・切替ボタン・下部タブを今の機能に合わせる
+function updateAppChrome() {
+  const signedIn = !!currentUserRole;
+  const tabBar = document.getElementById('tab-bar');
+  if (tabBar) tabBar.style.display = signedIn && appMode === 'shift' ? '' : 'none';
+  const switchBtn = document.getElementById('app-switch-btn');
+  if (switchBtn) switchBtn.style.display = signedIn && (appMode === 'shift' || appMode === 'practice') ? '' : 'none';
+  const title = document.getElementById('app-bar-title');
+  if (title) title.textContent = APP_TITLES[appMode] || APP_TITLES.shift;
+  document.body.classList.toggle('mode-practice', appMode === 'practice');
+  document.body.classList.toggle('mode-switcher', appMode === 'switcher');
+}
+
+// 機能切り替え画面を表示（ログイン直後・アプリバーの切替ボタン）
+function showSwitcher() {
+  appMode = 'switcher';
+  if (practiceUnsub) { practiceUnsub(); practiceUnsub = null; }
+  hideAllViews();
+  const hello = document.getElementById('switcher-hello-name');
+  if (hello) hello.textContent = currentMemberName ? `${currentMemberName}さん、こんにちは` : 'ようこそ';
+  // 練習ノートは準備中のため、幹部・管理者以外は「Coming soon」表示で入れない
+  const soon = !isStaffRole();
+  const practiceTile = document.getElementById('practice-app-tile');
+  if (practiceTile) {
+    practiceTile.classList.toggle('is-soon', soon);
+    practiceTile.setAttribute('aria-disabled', soon ? 'true' : 'false');
+  }
+  const soonBadge = document.getElementById('practice-soon-badge');
+  if (soonBadge) soonBadge.style.display = soon ? '' : 'none';
+  const el = document.getElementById('switcher-view');
+  if (el) el.style.display = '';
+  updateAppChrome();
+  window.scrollTo(0, 0);
+}
+
+// 機能を選んで開く
+function enterApp(mode) {
+  if (mode === 'practice') {
+    if (!isStaffRole()) return; // 準備中（Coming soon）
+
+    appMode = 'practice';
+    hideAllViews();
+    const el = document.getElementById('practice-view');
+    if (el) el.style.display = '';
+    updateAppChrome();
+    window.scrollTo(0, 0);
+    startPracticeListener();
+    return;
+  }
+  appMode = 'shift';
+  currentTab = 'home';
+  updateAppChrome();
+  restoreView();
+}
+
+// 振替連絡の今のタブを表示し直す
+function restoreView() {
+  hideAllViews();
+  const el = document.getElementById(TAB_VIEWS[currentTab]);
+  if (el) el.style.display = '';
+  updateTabBar(currentTab);
+  window.scrollTo(0, 0);
 }
 
 function updateTabBar(activeTab) {
@@ -1074,26 +1145,22 @@ function updateTabBar(activeTab) {
   });
 }
 
+// 下部タブを押したら、そのタブの画面を表示
 function showTab(tab) {
   currentTab = TAB_VIEWS[tab] ? tab : 'home';
-  const detailEl = document.getElementById('shift-detail-view');
-  if (detailEl) detailEl.style.display = 'none';
-  document.body.classList.remove('in-detail');
-  setTabViewsVisible(currentTab);
-  updateTabBar(currentTab);
-  window.scrollTo(0, 0);
+  restoreView();
 }
 
 // 'dashboard' は直前のタブに戻る。'shift-detail' はその日の振替画面を開く
 function switchView(viewName, targetDateStr) {
   if (targetDateStr) jumpToDate(targetDateStr);
   if (viewName === 'dashboard') {
-    showTab(currentTab);
+    restoreView();
     return;
   }
   const detailEl = document.getElementById('shift-detail-view');
   if (!detailEl) return;
-  setTabViewsVisible(null);
+  hideAllViews();
   detailEl.style.display = '';
   document.body.classList.add('in-detail');
   window.scrollTo(0, 0);
@@ -1304,56 +1371,56 @@ function renderMyShift() {
     scheduleListHtml = `
       <div class="my-schedule-list">
         ${mySchedules.map(({ dateStr, dayName, d, item, totalStaff }) => {
-          let typeTag = '';
-          const isTransfer = item.type === 'transfer' || item.type === 'special_transfer';
-          const isFree = item.type === 'free';
-          const isFixed = item.type === 'fixed' || (!isTransfer && !isFree);
+      let typeTag = '';
+      const isTransfer = item.type === 'transfer' || item.type === 'special_transfer';
+      const isFree = item.type === 'free';
+      const isFixed = item.type === 'fixed' || (!isTransfer && !isFree);
 
-          if (isTransfer) {
-            typeTag = `<span class="tag-type tag-transfer">振替枠 (${esc(item.originDate || '')}から)</span>`;
-          } else if (isFree) {
-            typeTag = `<span class="tag-type tag-free">自由練習</span>`;
-          } else {
-            typeTag = `<span class="tag-type tag-fixed">固定枠</span>`;
-          }
+      if (isTransfer) {
+        typeTag = `<span class="tag-type tag-transfer">振替枠 (${esc(item.originDate || '')}から)</span>`;
+      } else if (isFree) {
+        typeTag = `<span class="tag-type tag-free">自由練習</span>`;
+      } else {
+        typeTag = `<span class="tag-type tag-fixed">固定枠</span>`;
+      }
 
-          // 人数チェック（回答A2: 6人ジャストなら振替時に代理が必要）
-          const staffStatusBadge = totalStaff < MIN_STAFF
-            ? `<span style="color:var(--danger); font-size:11px; font-weight:bold;">⚠️ 人員不足 (${totalStaff}名)</span>`
-            : totalStaff === MIN_STAFF
-              ? `<span style="color:var(--warning); font-size:11px; font-weight:bold;">⚠️ 6名参加中 (振替は要代理)</span>`
-              : `<span style="color:var(--primary); font-size:11px;">〇 練習 ${totalStaff}名</span>`;
+      // 人数チェック（回答A2: 6人ジャストなら振替時に代理が必要）
+      const staffStatusBadge = totalStaff < MIN_STAFF
+        ? `<span style="color:var(--danger); font-size:11px; font-weight:bold;">⚠️ 人員不足 (${totalStaff}名)</span>`
+        : totalStaff === MIN_STAFF
+          ? `<span style="color:var(--warning); font-size:11px; font-weight:bold;">⚠️ 6名参加中 (振替は要代理)</span>`
+          : `<span style="color:var(--primary); font-size:11px;">〇 練習 ${totalStaff}名</span>`;
 
-          let actionButtons = '';
-          const detailBtn = `
+      let actionButtons = '';
+      const detailBtn = `
               <button class="btn-action" style="font-size:11px; border-color:var(--line); color:var(--text-sub);" onclick="jumpToShiftDetail('${esc(dateStr)}')">
                 詳細・特例申請
               </button>`;
-          const sameDayNote = `<span style="font-size:11px; color:var(--text-sub);">当日の振替・取消は不可</span>`;
-          if (isFixed) {
-            actionButtons = isSameDayLocked(dateStr) ? sameDayNote + detailBtn : `
+      const sameDayNote = `<span style="font-size:11px; color:var(--text-sub);">当日の振替・取消は不可</span>`;
+      if (isFixed) {
+        actionButtons = isSameDayLocked(dateStr) ? sameDayNote + detailBtn : `
               <button class="btn-reschedule-quick" onclick="openQuickRescheduleModal('${esc(dateStr)}')">
                 ⇄ この日を振替する
               </button>${detailBtn}`;
-          } else if (isTransfer) {
-            // 振替し直しは今いる日が当日でなければ可。取消は getCancelBlockMsg の条件（振替元が当日でも上限未満なら可）
-            const retransferBtn = !isSameDayLocked(dateStr) && item.originDate ? `
+      } else if (isTransfer) {
+        // 振替し直しは今いる日が当日でなければ可。取消は getCancelBlockMsg の条件（振替元が当日でも上限未満なら可）
+        const retransferBtn = !isSameDayLocked(dateStr) && item.originDate ? `
               <button class="btn-reschedule-quick" onclick="openQuickRescheduleModal('${esc(dateStr)}')">
                 ⇄ 振替し直す
               </button>` : '';
-            const cancelBtn = !getCancelBlockMsg(item.originDate, dateStr) ? `
+        const cancelBtn = !getCancelBlockMsg(item.originDate, dateStr) ? `
               <button class="btn-action btn-cancel" style="font-size:12px;" onclick="cancelReschedule({ name: '${esc(currentMemberName)}', originDate: '${esc(item.originDate || '')}', type: '${esc(item.type)}' }, '${esc(dateStr)}')">
                 振替取消（${esc(item.originDate || '元の日')}に戻す）
               </button>` : '';
-            actionButtons = (retransferBtn || cancelBtn) ? retransferBtn + cancelBtn : sameDayNote + detailBtn;
-          } else if (isFree) {
-            actionButtons = `
+        actionButtons = (retransferBtn || cancelBtn) ? retransferBtn + cancelBtn : sameDayNote + detailBtn;
+      } else if (isFree) {
+        actionButtons = `
               <button class="btn-action btn-cancel" style="font-size:12px;" onclick="removeFreeShift({ name: '${esc(currentMemberName)}', originDate: '${esc(dateStr)}', type: 'free' })">
                 自由練習を削除
               </button>`;
-          }
+      }
 
-          return `
+      return `
             <div class="my-schedule-item">
               <div class="my-schedule-header">
                 <div class="date-tile${dayName === '土' ? ' sat' : ''}">
@@ -1370,7 +1437,7 @@ function renderMyShift() {
                 ${actionButtons}
               </div>
             </div>`;
-        }).join('')}
+    }).join('')}
       </div>`;
   }
 
@@ -2017,7 +2084,12 @@ async function showRequestPhoto(reqId) {
   } catch (e) {
     console.warn('Photo load failed:', e);
   }
-  if (!data.startsWith('data:image/')) {
+  openPhotoViewer(data, '添付写真');
+}
+
+// 写真を大きく表示する（data は data:image/... の文字列）
+function openPhotoViewer(data, title) {
+  if (typeof data !== 'string' || !data.startsWith('data:image/')) {
     alert('写真を読み込めませんでした。');
     return;
   }
@@ -2027,12 +2099,14 @@ async function showRequestPhoto(reqId) {
   wrap.style.zIndex = '10000';
   wrap.innerHTML = `
     <div class="modal-content photo-viewer">
-      <div class="modal-title">添付写真</div>
-      <img alt="特例申請の添付写真">
+      <div class="modal-title"></div>
+      <img alt="">
       <div class="modal-actions">
         <button class="btn-action" data-close>閉じる</button>
       </div>
     </div>`;
+  wrap.querySelector('.modal-title').textContent = title;
+  wrap.querySelector('img').alt = title;
   wrap.querySelector('img').src = data;
   wrap.addEventListener('click', e => {
     if (e.target === wrap || e.target.closest('[data-close]')) wrap.remove();
@@ -2136,7 +2210,7 @@ function approveRequest(reqId) {
   }
 
   dirty.reqs.add(req.id);
-    pendingRequests.splice(reqIndex, 1);
+  pendingRequests.splice(reqIndex, 1);
   saveStorage();
   refreshRequestsView();
 }
@@ -2412,6 +2486,441 @@ async function cancelReschedule(item, targetDate = selectedDateStr) {
 
 
 /* ============ データ管理 ============ */
+/* ============ 練習ノート（日ごとの練習内容の共有） ============
+   practiceLogs/{日付}_{uid} = 1人1日1件の記録（全員が閲覧、本人のみ作成・編集）
+     shot / short / training: 箇条書きの各行、balls: 球数、score: スコア、hasPhoto、likes: いいねした uid、commentCount
+   practiceLogs/{id}/comments/{自動ID} = コメント
+   practicePhotos/{id} = 添付写真（data URL。特例申請と同じく端末で縮小して保存） */
+const PRACTICE_SECTIONS = [
+  { key: 'shot', label: 'ショット', cls: 'pc-shot' },
+  { key: 'short', label: 'ショートゲーム', cls: 'pc-short' },
+  { key: 'training', label: 'トレーニング', cls: 'pc-training' }
+];
+const PRACTICE_MAX_ITEMS = 30;
+const PRACTICE_MAX_ITEM_CHARS = 100;
+
+let practiceMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
+let practiceSelectedDate = formatDate(new Date());
+let practiceLogs = {};        // id -> 記録（表示中の月の分）
+let practiceUnsub = null;
+let practiceCommentsUnsub = null;
+let practiceCommentsPostId = '';
+let practicePhotoDataUrl = '';  // 編集中に選んだ新しい写真
+let practiceRemovePhoto = false;
+
+function myUid() {
+  return auth.currentUser ? auth.currentUser.uid : '';
+}
+
+function practiceIdFor(date, uid) {
+  return `${date}_${uid}`;
+}
+
+function startPracticeListener() {
+  if (practiceUnsub) { practiceUnsub(); practiceUnsub = null; }
+  if (!auth.currentUser) return;
+  const start = formatDate(practiceMonth);
+  const end = formatDate(new Date(practiceMonth.getFullYear(), practiceMonth.getMonth() + 1, 0));
+  const q = query(collection(db, 'practiceLogs'), where('date', '>=', start), where('date', '<=', end));
+  practiceUnsub = onSnapshot(q, snap => {
+    practiceLogs = {};
+    snap.forEach(d => { practiceLogs[d.id] = { id: d.id, ...d.data() }; });
+    renderPractice();
+  }, e => {
+    console.warn('Practice logs listen failed:', e);
+    renderPractice();
+  });
+  renderPractice();
+}
+
+function stopPracticeListeners() {
+  if (practiceUnsub) { practiceUnsub(); practiceUnsub = null; }
+  if (practiceCommentsUnsub) { practiceCommentsUnsub(); practiceCommentsUnsub = null; }
+  practiceLogs = {};
+}
+
+function changePracticeMonth(delta) {
+  practiceMonth = new Date(practiceMonth.getFullYear(), practiceMonth.getMonth() + delta, 1);
+  startPracticeListener();
+}
+
+function selectPracticeDate(dateStr) {
+  practiceSelectedDate = dateStr;
+  renderPractice();
+}
+
+function practiceLogsOn(dateStr) {
+  return Object.values(practiceLogs)
+    .filter(p => p.date === dateStr)
+    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+
+function renderPractice() {
+  const title = document.getElementById('practice-month-title');
+  const grid = document.getElementById('practice-calendar-grid');
+  if (!title || !grid) return;
+  const y = practiceMonth.getFullYear();
+  const m = practiceMonth.getMonth();
+  title.textContent = `${y}年${m + 1}月`;
+
+  const today = formatDate(new Date());
+  const uid = myUid();
+  const firstDow = new Date(y, m, 1).getDay();
+  const days = new Date(y, m + 1, 0).getDate();
+  let html = '';
+  for (let i = 0; i < firstDow; i++) html += '<div class="cal-cell other-month"></div>';
+  for (let d = 1; d <= days; d++) {
+    const dateStr = formatDate(new Date(y, m, d));
+    const dow = new Date(y, m, d).getDay();
+    const logs = practiceLogsOn(dateStr);
+    const mine = logs.some(p => p.uid === uid);
+    const cls = ['cal-cell', 'practice-cell'];
+    if (dow === 0) cls.push('is-sunday-text');
+    if (dow === 6) cls.push('is-saturday');
+    if (dateStr === today) cls.push('is-today');
+    if (dateStr === practiceSelectedDate) cls.push('is-selected');
+    html += `
+      <div class="${cls.join(' ')}" data-practice-date="${dateStr}">
+        <span class="cal-date-num">${d}</span>
+        ${logs.length ? `<span class="cal-badge count-ok">${logs.length}件</span>` : '<span class="cal-badge-empty"></span>'}
+        ${mine ? '<span class="practice-mine-dot" title="自分の記録あり"></span>' : ''}
+      </div>`;
+  }
+  grid.innerHTML = html;
+
+  // 選択日の一覧
+  const sel = new Date(practiceSelectedDate.replace(/-/g, '/'));
+  const dayTitle = document.getElementById('practice-day-title');
+  if (dayTitle) dayTitle.textContent = `${sel.getMonth() + 1}月${sel.getDate()}日（${WEEKDAYS[sel.getDay()]}）の練習`;
+  const writeBtn = document.getElementById('practice-write-btn');
+  const myLog = practiceLogs[practiceIdFor(practiceSelectedDate, uid)];
+  if (writeBtn) writeBtn.textContent = myLog ? '自分の記録を編集' : '＋ 記録する';
+
+  const list = document.getElementById('practice-day-list');
+  if (!list) return;
+  const logs = practiceLogsOn(practiceSelectedDate);
+  list.innerHTML = logs.length
+    ? logs.map(practiceCardHtml).join('')
+    : '<div class="empty-state">まだ記録がありません。「＋ 記録する」から今日の練習を書いてみましょう。</div>';
+}
+
+function practiceCardHtml(p) {
+  const uid = myUid();
+  const isMine = p.uid === uid;
+  const likes = Array.isArray(p.likes) ? p.likes : [];
+  const liked = likes.includes(uid);
+  const sections = PRACTICE_SECTIONS.map(s => {
+    const items = Array.isArray(p[s.key]) ? p[s.key] : [];
+    if (!items.length) return '';
+    return `
+      <div class="pc-section">
+        <div class="pc-label ${s.cls}">${s.label}</div>
+        <ul class="pc-list">${items.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+      </div>`;
+  }).join('');
+  const stats = [
+    Number.isInteger(p.balls) ? `<span class="pc-stat">球数 <strong>${p.balls}</strong>球</span>` : '',
+    Number.isInteger(p.score) ? `<span class="pc-stat">スコア <strong>${p.score}</strong></span>` : ''
+  ].join('');
+  const id = esc(p.id);
+  return `
+    <div class="practice-card${isMine ? ' mine' : ''}">
+      <div class="pc-head">
+        <div class="pc-avatar">${esc(String(p.name || '?').charAt(0))}</div>
+        <div class="pc-name">${esc(p.name || '')}${isMine ? '<span class="pc-you">あなた</span>' : ''}</div>
+        ${isMine ? `<button class="btn-action pc-edit" data-practice-edit="${id}">編集</button>` : ''}
+      </div>
+      ${stats ? `<div class="pc-stats">${stats}</div>` : ''}
+      ${sections || '<div class="pc-empty">（項目の記入なし）</div>'}
+      ${p.hasPhoto ? `<button class="pc-photo-btn" data-practice-photo="${id}">📷 写真を見る</button>` : ''}
+      <div class="pc-actions">
+        <button class="pc-act${liked ? ' liked' : ''}" data-practice-like="${id}" aria-pressed="${liked}">
+          <svg viewBox="0 0 24 24" fill="${liked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>
+          いいね ${likes.length || ''}
+        </button>
+        <button class="pc-act" data-practice-comments="${id}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z"/></svg>
+          コメント ${p.commentCount > 0 ? p.commentCount : ''}
+        </button>
+      </div>
+    </div>`;
+}
+
+// 箇条書きのテキスト（1行1項目）→ 配列
+function parsePracticeLines(text) {
+  return String(text || '')
+    .split('\n')
+    .map(s => s.replace(/^\s*[・\-*●•]\s*/, '').trim())
+    .filter(Boolean)
+    .slice(0, PRACTICE_MAX_ITEMS)
+    .map(s => s.slice(0, PRACTICE_MAX_ITEM_CHARS));
+}
+
+function parsePracticeNumber(raw, max) {
+  const s = String(raw || '').trim();
+  if (s === '') return null;
+  const n = Number(s);
+  return Number.isInteger(n) && n >= 0 && n <= max ? n : NaN;
+}
+
+function openPracticeEditor() {
+  if (!currentMemberName || !myUid()) { alert('ログインしてください。'); return; }
+  const id = practiceIdFor(practiceSelectedDate, myUid());
+  const existing = practiceLogs[id];
+  const sel = new Date(practiceSelectedDate.replace(/-/g, '/'));
+  document.getElementById('practice-modal-title').textContent =
+    `${sel.getMonth() + 1}月${sel.getDate()}日（${WEEKDAYS[sel.getDay()]}）の練習${existing ? 'を編集' : 'を記録'}`;
+  PRACTICE_SECTIONS.forEach(s => {
+    document.getElementById(`pr-${s.key}`).value = existing && Array.isArray(existing[s.key]) ? existing[s.key].join('\n') : '';
+  });
+  document.getElementById('pr-balls').value = existing && Number.isInteger(existing.balls) ? existing.balls : '';
+  document.getElementById('pr-score').value = existing && Number.isInteger(existing.score) ? existing.score : '';
+  practicePhotoDataUrl = '';
+  practiceRemovePhoto = false;
+  const photoInput = document.getElementById('pr-photo');
+  if (photoInput) photoInput.value = '';
+  updatePracticePhotoUI(!!(existing && existing.hasPhoto));
+  document.getElementById('pr-delete-btn').style.display = existing ? '' : 'none';
+  document.getElementById('practice-modal').style.display = 'flex';
+}
+
+function updatePracticePhotoUI(hasExisting) {
+  const preview = document.getElementById('pr-photo-preview');
+  const img = document.getElementById('pr-photo-img');
+  const note = document.getElementById('pr-photo-note');
+  if (practicePhotoDataUrl) {
+    img.src = practicePhotoDataUrl;
+    preview.style.display = 'flex';
+    note.textContent = '';
+  } else {
+    img.removeAttribute('src');
+    preview.style.display = 'none';
+    note.textContent = hasExisting && !practiceRemovePhoto ? '写真が添付されています（新しく選ぶと置き換え）' : '';
+  }
+  const removeBtn = document.getElementById('pr-photo-remove');
+  if (removeBtn) removeBtn.style.display = (practicePhotoDataUrl || (hasExisting && !practiceRemovePhoto)) ? '' : 'none';
+}
+
+function practiceHasExistingPhoto() {
+  const existing = practiceLogs[practiceIdFor(practiceSelectedDate, myUid())];
+  return !!(existing && existing.hasPhoto);
+}
+
+async function onPracticePhotoSelected(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    alert('画像ファイルを選択してください。');
+    input.value = '';
+    return;
+  }
+  try {
+    practicePhotoDataUrl = await compressPhoto(file);
+    practiceRemovePhoto = false;
+  } catch (e) {
+    console.warn('Photo processing failed:', e);
+    alert('この画像は読み込めませんでした。別の写真（JPEG・PNG）を選んでください。');
+    practicePhotoDataUrl = '';
+    input.value = '';
+  }
+  updatePracticePhotoUI(practiceHasExistingPhoto());
+}
+
+function removePracticePhoto() {
+  practicePhotoDataUrl = '';
+  practiceRemovePhoto = true;
+  const input = document.getElementById('pr-photo');
+  if (input) input.value = '';
+  updatePracticePhotoUI(practiceHasExistingPhoto());
+}
+
+async function savePractice() {
+  const uid = myUid();
+  if (!currentMemberName || !uid) { alert('ログインしてください。'); return; }
+  const date = practiceSelectedDate;
+  const id = practiceIdFor(date, uid);
+  const existing = practiceLogs[id];
+
+  const fields = {};
+  PRACTICE_SECTIONS.forEach(s => { fields[s.key] = parsePracticeLines(document.getElementById(`pr-${s.key}`).value); });
+  const balls = parsePracticeNumber(document.getElementById('pr-balls').value, 10000);
+  const score = parsePracticeNumber(document.getElementById('pr-score').value, 300);
+  if (Number.isNaN(balls)) { alert('球数は0〜10000の整数で入力してください。'); return; }
+  if (Number.isNaN(score)) { alert('スコアは0〜300の整数で入力してください。'); return; }
+  const empty = PRACTICE_SECTIONS.every(s => fields[s.key].length === 0) && balls === null && score === null
+    && !practicePhotoDataUrl && !(existing && existing.hasPhoto && !practiceRemovePhoto);
+  if (empty) { alert('練習内容を1つ以上入力してください。'); return; }
+
+  const hasPhoto = practicePhotoDataUrl ? true : (existing ? !!existing.hasPhoto && !practiceRemovePhoto : false);
+  const now = Date.now();
+  const batch = writeBatch(db);
+  const ref = doc(db, 'practiceLogs', id);
+  if (existing) {
+    // いいね・コメント数は触らない（他の人の操作と競合しないように）
+    batch.update(ref, { name: currentMemberName, ...fields, balls, score, hasPhoto, updatedAt: now });
+  } else {
+    batch.set(ref, { uid, name: currentMemberName, date, ...fields, balls, score, hasPhoto, likes: [], commentCount: 0, createdAt: now, updatedAt: now });
+  }
+  if (practicePhotoDataUrl) batch.set(doc(db, 'practicePhotos', id), { data: practicePhotoDataUrl });
+  else if (existing && existing.hasPhoto && practiceRemovePhoto) batch.delete(doc(db, 'practicePhotos', id));
+
+  try {
+    await batch.commit();
+  } catch (e) {
+    console.error('Practice save failed:', e);
+    alert(`保存に失敗しました。もう一度お試しください。\n（${e && e.code ? e.code : 'unknown'}）`);
+    return;
+  }
+  closeModal('practice-modal');
+}
+
+async function deletePractice() {
+  const uid = myUid();
+  const id = practiceIdFor(practiceSelectedDate, uid);
+  const existing = practiceLogs[id];
+  if (!existing) return;
+  if (!(await askConfirm('この日の自分の練習記録を削除しますか？\n（いいね・コメント・写真も削除されます）'))) return;
+  try {
+    const batch = writeBatch(db);
+    const comments = await getDocs(collection(db, 'practiceLogs', id, 'comments'));
+    comments.forEach(c => batch.delete(c.ref));
+    if (existing.hasPhoto) batch.delete(doc(db, 'practicePhotos', id));
+    batch.delete(doc(db, 'practiceLogs', id));
+    await batch.commit();
+  } catch (e) {
+    console.error('Practice delete failed:', e);
+    alert('削除に失敗しました。もう一度お試しください。');
+    return;
+  }
+  closeModal('practice-modal');
+}
+
+async function togglePracticeLike(id) {
+  const uid = myUid();
+  const p = practiceLogs[id];
+  if (!uid || !p) return;
+  const liked = Array.isArray(p.likes) && p.likes.includes(uid);
+  try {
+    await updateDoc(doc(db, 'practiceLogs', id), { likes: liked ? arrayRemove(uid) : arrayUnion(uid) });
+  } catch (e) {
+    console.warn('Like failed:', e);
+    alert('いいねできませんでした。もう一度お試しください。');
+  }
+}
+
+async function showPracticePhoto(id) {
+  try {
+    const snap = await getDoc(doc(db, 'practicePhotos', id));
+    const p = practiceLogs[id];
+    openPhotoViewer(snap.exists() ? snap.data().data : '', p ? `${p.name}さんの写真` : '練習の写真');
+  } catch (e) {
+    console.warn('Photo load failed:', e);
+    alert('写真を読み込めませんでした。');
+  }
+}
+
+function openPracticeComments(id) {
+  const p = practiceLogs[id];
+  if (!p) return;
+  practiceCommentsPostId = id;
+  document.getElementById('practice-comments-title').textContent = `${p.name}さんの練習へのコメント`;
+  document.getElementById('practice-comment-input').value = '';
+  const list = document.getElementById('practice-comments-list');
+  list.innerHTML = '<div class="empty-state">読み込み中...</div>';
+  if (practiceCommentsUnsub) practiceCommentsUnsub();
+  practiceCommentsUnsub = onSnapshot(
+    query(collection(db, 'practiceLogs', id, 'comments'), orderBy('createdAt', 'asc'), limit(200)),
+    snap => {
+      const uid = myUid();
+      const staff = isStaffRole();
+      const owner = practiceLogs[id] && practiceLogs[id].uid === uid;
+      list.innerHTML = snap.empty
+        ? '<div class="empty-state">まだコメントはありません</div>'
+        : snap.docs.map(d => {
+          const c = d.data();
+          const canDelete = c.uid === uid || staff || owner;
+          return `
+            <div class="comment-item">
+              <div class="comment-head">
+                <span class="comment-name">${esc(c.name || '')}</span>
+                <span class="comment-time">${esc(new Date(c.createdAt || 0).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</span>
+                ${canDelete ? `<button class="comment-del" data-comment-del="${esc(d.id)}" aria-label="コメントを削除">削除</button>` : ''}
+              </div>
+              <div class="comment-text">${esc(c.text || '')}</div>
+            </div>`;
+        }).join('');
+    },
+    e => {
+      console.warn('Comments listen failed:', e);
+      list.innerHTML = '<div class="empty-state">コメントを読み込めませんでした</div>';
+    }
+  );
+  document.getElementById('practice-comments-modal').style.display = 'flex';
+}
+
+function closePracticeComments() {
+  if (practiceCommentsUnsub) { practiceCommentsUnsub(); practiceCommentsUnsub = null; }
+  practiceCommentsPostId = '';
+  closeModal('practice-comments-modal');
+}
+
+async function sendPracticeComment() {
+  const id = practiceCommentsPostId;
+  const uid = myUid();
+  const input = document.getElementById('practice-comment-input');
+  const text = input.value.trim();
+  if (!id || !uid) return;
+  if (!text) return;
+  if (text.length > 300) { alert('コメントは300文字以内で入力してください。'); return; }
+  const batch = writeBatch(db);
+  batch.set(doc(collection(db, 'practiceLogs', id, 'comments')), { uid, name: currentMemberName, text, createdAt: Date.now() });
+  batch.update(doc(db, 'practiceLogs', id), { commentCount: increment(1) });
+  try {
+    await batch.commit();
+    input.value = '';
+  } catch (e) {
+    console.error('Comment failed:', e);
+    alert('コメントを送信できませんでした。もう一度お試しください。');
+  }
+}
+
+async function deletePracticeComment(commentId) {
+  const id = practiceCommentsPostId;
+  if (!id || !(await askConfirm('このコメントを削除しますか？'))) return;
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'practiceLogs', id, 'comments', commentId));
+  batch.update(doc(db, 'practiceLogs', id), { commentCount: increment(-1) });
+  try {
+    await batch.commit();
+  } catch (e) {
+    console.error('Comment delete failed:', e);
+    alert('コメントを削除できませんでした。');
+  }
+}
+
+const practiceViewEl = document.getElementById('practice-view');
+if (practiceViewEl) {
+  practiceViewEl.addEventListener('click', e => {
+    const cell = e.target.closest('[data-practice-date]');
+    if (cell) { selectPracticeDate(cell.dataset.practiceDate); return; }
+    const like = e.target.closest('[data-practice-like]');
+    if (like) { togglePracticeLike(like.dataset.practiceLike); return; }
+    const com = e.target.closest('[data-practice-comments]');
+    if (com) { openPracticeComments(com.dataset.practiceComments); return; }
+    const photo = e.target.closest('[data-practice-photo]');
+    if (photo) { showPracticePhoto(photo.dataset.practicePhoto); return; }
+    if (e.target.closest('[data-practice-edit]')) openPracticeEditor();
+  });
+}
+
+const practiceCommentsListEl = document.getElementById('practice-comments-list');
+if (practiceCommentsListEl) {
+  practiceCommentsListEl.addEventListener('click', e => {
+    const del = e.target.closest('[data-comment-del]');
+    if (del) deletePracticeComment(del.dataset.commentDel);
+  });
+}
+
 /* ============ 振替回数設定（config/settings。前期・後期ごとに admin / 幹部が設定） ============ */
 const MAX_RESCHEDULE_LIMIT = 99;
 
@@ -2698,7 +3207,9 @@ Object.assign(window, {
   openRulesModal, startRulesEdit, cancelRulesEdit, saveRules, openLimitModal, saveLimit, onReqPhotoSelected, clearReqPhoto,
   openDataModal, changeWeek, addFreeShift, toggleReqTypeUI, closeModal, submitSpecialRequest,
   saveMasterConfig, executeReschedule, exportData, importData, resetRescheduleCounts, resetAllData,
-  switchView, showTab, changeCalendarMonth, onCalendarDateClick,
+  switchView, showTab, showSwitcher, enterApp, changeCalendarMonth, onCalendarDateClick,
+  changePracticeMonth, openPracticeEditor, onPracticePhotoSelected, removePracticePhoto, savePractice, deletePractice,
+  closePracticeComments, sendPracticeComment,
   toggleExtensionMode, submitExtensionRequest, openAllHistory, showSignup, showLogin, handleSignup, openRolesModal, changeUserRole, sendPasswordResetEmailForUser, deleteUserAccount, toggleUserDetail,
   addMasterMember, removeMasterMember,
   renderMyShift, openQuickRescheduleModal, toggleQuickExtensionMode, submitQuickExtension, selectQuickTargetDate, onQuickCustomDateSelect, confirmQuickReschedule,

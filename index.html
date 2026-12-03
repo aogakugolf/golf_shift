@@ -2404,6 +2404,412 @@
         bottom: calc(var(--tabbar-h) + 22px);
       }
     }
+
+    /* ======================================================
+       ポータル（ホーム）・練習ノート
+       ====================================================== */
+    .portal-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .portal-app {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 22px 12px 18px;
+      background: var(--surface);
+      border: none;
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-card);
+      cursor: pointer;
+      text-align: center;
+      transition: transform 0.12s ease;
+    }
+
+    .portal-app:active {
+      transform: scale(0.97);
+    }
+
+    .portal-icon {
+      width: 68px;
+      height: 68px;
+      border-radius: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      margin-bottom: 6px;
+      box-shadow: 0 8px 18px rgba(0, 72, 48, 0.22);
+    }
+
+    .portal-icon svg {
+      width: 32px;
+      height: 32px;
+    }
+
+    .pi-green { background: var(--grad-primary); }
+    .pi-gold { background: linear-gradient(135deg, #d8b46a 0%, #b88a35 100%); box-shadow: 0 8px 18px rgba(160, 120, 40, 0.28); }
+
+    .portal-name {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .portal-desc {
+      font-size: 11px;
+      color: var(--ink-sub);
+      line-height: 1.4;
+    }
+
+    .app-page-head {
+      margin-bottom: -6px;
+    }
+
+    /* 機能切り替え */
+    .app-bar-text {
+      flex: 1;
+    }
+
+    .app-switch-btn {
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      padding: 6px 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .app-switch-btn svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .app-switch-btn:active {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    .switcher-hello {
+      padding: 10px 4px 4px;
+    }
+
+    .switcher-hello-name {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .switcher-hello-sub {
+      font-size: 13px;
+      color: var(--ink-sub);
+      margin-top: 4px;
+    }
+
+    #switcher-view .portal-app {
+      position: relative;
+      padding: 28px 12px 22px;
+    }
+
+    /* 準備中（幹部・管理者以外） */
+    .portal-app.is-soon {
+      cursor: default;
+    }
+
+    .portal-app.is-soon:active {
+      transform: none;
+    }
+
+    .portal-app.is-soon .portal-icon,
+    .portal-app.is-soon .portal-name,
+    .portal-app.is-soon .portal-desc {
+      opacity: 0.45;
+      filter: grayscale(0.6);
+    }
+
+    .portal-soon {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--ink);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+    }
+
+    #switcher-view .portal-icon {
+      width: 78px;
+      height: 78px;
+      border-radius: 24px;
+    }
+
+    /* 練習ノートでは振替用の下部タブを出さないので、下の余白を詰める */
+    body.mode-practice,
+    body.mode-switcher {
+      padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
+    }
+
+    /* 練習ノートのカレンダー */
+    .practice-cell {
+      position: relative;
+      cursor: pointer;
+    }
+
+    .practice-cell.is-sunday-text .cal-date-num {
+      color: var(--red);
+    }
+
+    .practice-cell.is-selected {
+      box-shadow: inset 0 0 0 2px var(--accent-gold);
+    }
+
+    .cal-badge-empty {
+      height: 16px;
+    }
+
+    .practice-mine-dot,
+    .calendar-legend .dot.dot-mine {
+      background: var(--accent-gold);
+    }
+
+    .practice-mine-dot {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+
+    /* 練習の記録カード */
+    .practice-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .practice-card {
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      background: var(--surface);
+    }
+
+    .practice-card.mine {
+      border-color: rgba(0, 98, 65, 0.35);
+    }
+
+    .pc-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+
+    .pc-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--green-tint);
+      color: var(--green-deep);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .pc-name {
+      flex: 1;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--ink);
+      min-width: 0;
+    }
+
+    .pc-you {
+      margin-left: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--green-tint);
+      color: var(--green);
+    }
+
+    .pc-edit {
+      font-size: 12px;
+      padding: 5px 12px;
+    }
+
+    .pc-stats {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    .pc-stat {
+      font-size: 12px;
+      color: var(--ink-sub);
+      background: var(--surface-2);
+      border-radius: 999px;
+      padding: 3px 10px;
+    }
+
+    .pc-stat strong {
+      color: var(--ink);
+      font-size: 14px;
+    }
+
+    .pc-section {
+      margin-top: 8px;
+    }
+
+    .pc-label {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+
+    .pc-shot { background: var(--green-tint); color: var(--green-deep); }
+    .pc-short { background: var(--sky-tint); color: #075985; }
+    .pc-training { background: #fbf3e2; color: #8a6420; }
+
+    .pc-list {
+      margin: 6px 0 0 20px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--ink);
+      overflow-wrap: anywhere;
+    }
+
+    .pc-empty {
+      font-size: 12px;
+      color: var(--ink-sub);
+    }
+
+    .pc-photo-btn {
+      margin-top: 10px;
+      border: 1px solid var(--hairline);
+      background: var(--surface-2);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    .pc-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--hairline);
+    }
+
+    .pc-act {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: none;
+      background: none;
+      color: var(--ink-sub);
+      font-size: 13px;
+      font-weight: 700;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .pc-act svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .pc-act:active {
+      background: var(--surface-2);
+    }
+
+    .pc-act.liked {
+      color: #e0245e;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .form-group label .pc-label {
+      margin-right: 4px;
+    }
+
+    /* コメント */
+    .comment-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 45vh;
+      overflow-y: auto;
+    }
+
+    .comment-item {
+      background: var(--surface-2);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+    }
+
+    .comment-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    .comment-name {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .comment-time {
+      font-size: 11px;
+      color: var(--ink-sub);
+      flex: 1;
+    }
+
+    .comment-del {
+      border: none;
+      background: none;
+      color: var(--red);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .comment-text {
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--ink);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
   </style>
 </head>
 
@@ -2483,14 +2889,47 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4"/><path d="M6 4l11 4-11 4"/><ellipse cx="11" cy="21" rx="7" ry="1.6"/></svg>
       </div>
       <div class="app-bar-text">
-        <h1>オークラ振替連絡</h1>
+        <h1 id="app-bar-title">オークラ振替連絡</h1>
         <div class="sub-info" id="header-user-info">曜日ごとに1人5回まで振替可能</div>
       </div>
+      <!-- 機能切り替え画面に戻る（各機能の中でのみ表示） -->
+      <button class="app-switch-btn" id="app-switch-btn" style="display:none;" onclick="showSwitcher()" aria-label="機能を切り替える">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>切替</span>
+      </button>
     </div>
   </header>
 
-  <!-- ホーム（マイシフト） -->
-  <div id="dashboard-view" class="view-section tab-view">
+  <!-- 機能切り替え画面（ログイン直後に表示） -->
+  <div id="switcher-view" class="view-section" style="display:none;">
+    <div class="page">
+      <div class="switcher-hello">
+        <div class="switcher-hello-name" id="switcher-hello-name">ようこそ</div>
+        <div class="switcher-hello-sub">使う機能を選んでください</div>
+      </div>
+      <div class="portal-grid">
+        <button class="portal-app" onclick="enterApp('shift')">
+          <span class="portal-icon pi-green">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          </span>
+          <span class="portal-name">振替連絡</span>
+          <span class="portal-desc">練習予定の確認・振替・特例申請</span>
+        </button>
+        <button class="portal-app" id="practice-app-tile" onclick="enterApp('practice')">
+          <span class="portal-soon" id="practice-soon-badge" style="display:none;">Coming soon</span>
+          <span class="portal-icon pi-gold">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14z"/><path d="M8 7h8M8 11h6"/></svg>
+          </span>
+          <span class="portal-name">練習ノート</span>
+          <span class="portal-desc">日ごとの練習内容をみんなで共有</span>
+        </button>
+      </div>
+      <button type="button" class="link-btn" style="color: var(--ink-sub);" onclick="handleLogout()">ログアウト</button>
+    </div>
+  </div>
+
+  <!-- 振替連絡：ホーム（マイシフト） -->
+  <div id="dashboard-view" class="view-section tab-view" style="display:none;">
     <div class="page">
       <div class="page-title">ホーム</div>
       <div class="dashboard-section my-shift-section">
@@ -2499,6 +2938,54 @@
           <span class="my-shift-user-tag" id="my-shift-user-badge">ログイン中</span>
         </div>
         <div id="my-shift-container"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 練習ノート（機能切り替え画面から開く） -->
+  <div id="practice-view" class="view-section" style="display:none;">
+    <div class="page">
+      <div class="app-page-head">
+        <button class="btn-back" onclick="showSwitcher()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          機能を選ぶ
+        </button>
+      </div>
+      <div class="page-title">練習ノート</div>
+      <div class="dashboard-section">
+        <div class="section-header cal-nav">
+          <button class="icon-btn" onclick="changePracticeMonth(-1)" aria-label="前の月">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <h3 id="practice-month-title">----年--月</h3>
+          <button class="icon-btn" onclick="changePracticeMonth(1)" aria-label="次の月">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+          </button>
+        </div>
+        <div class="calendar-card">
+          <div class="calendar-grid-header">
+            <div class="cal-day-name sun">日</div>
+            <div class="cal-day-name">月</div>
+            <div class="cal-day-name">火</div>
+            <div class="cal-day-name">水</div>
+            <div class="cal-day-name">木</div>
+            <div class="cal-day-name">金</div>
+            <div class="cal-day-name sat">土</div>
+          </div>
+          <div class="calendar-grid-body" id="practice-calendar-grid"></div>
+        </div>
+        <div class="calendar-legend">
+          <span><i class="dot count-ok"></i>記録あり（件数）</span>
+          <span><i class="dot dot-mine"></i>自分の記録あり</span>
+        </div>
+      </div>
+
+      <div class="dashboard-section">
+        <div class="section-header">
+          <h3 id="practice-day-title">--月--日の練習</h3>
+          <button class="btn-reschedule-quick" id="practice-write-btn" onclick="openPracticeEditor()">＋ 記録する</button>
+        </div>
+        <div id="practice-day-list" class="practice-list"></div>
       </div>
     </div>
   </div>
@@ -2559,6 +3046,11 @@
       <div class="menu-profile" id="menu-profile"></div>
 
       <div class="menu-list" id="dropdown-menu">
+        <button class="menu-row" onclick="showSwitcher()">
+          <span class="menu-icon mi-gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
+          <span class="menu-label">機能を切り替える</span>
+          <span class="menu-chev">›</span>
+        </button>
         <button class="menu-row" onclick="openRulesModal()">
           <span class="menu-icon mi-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14z"/><path d="M6.5 17A2.5 2.5 0 0 0 4 19.5 2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></span>
           <span class="menu-label">ルール確認</span>
@@ -2829,6 +3321,64 @@
   </div>
 
   <!-- データ管理モーダル -->
+  <!-- 練習ノート：記録の入力 -->
+  <div class="modal" id="practice-modal">
+    <div class="modal-content">
+      <div class="modal-title" id="practice-modal-title">練習を記録</div>
+      <div class="form-group">
+        <label for="pr-shot"><span class="pc-label pc-shot">ショット</span>（1行に1項目）</label>
+        <textarea id="pr-shot" rows="3" placeholder="例：7番アイアン 50球&#10;ドライバー 30球"></textarea>
+      </div>
+      <div class="form-group">
+        <label for="pr-short"><span class="pc-label pc-short">ショートゲーム</span>（1行に1項目）</label>
+        <textarea id="pr-short" rows="3" placeholder="例：アプローチ 30分&#10;パター 1m 50本"></textarea>
+      </div>
+      <div class="form-group">
+        <label for="pr-training"><span class="pc-label pc-training">トレーニング</span>（1行に1項目）</label>
+        <textarea id="pr-training" rows="3" placeholder="例：素振り 100回&#10;体幹 15分"></textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="pr-balls">球数（任意）</label>
+          <input type="number" id="pr-balls" min="0" max="10000" step="1" inputmode="numeric" placeholder="例：150">
+        </div>
+        <div class="form-group">
+          <label for="pr-score">スコア（任意）</label>
+          <input type="number" id="pr-score" min="0" max="300" step="1" inputmode="numeric" placeholder="例：85">
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="pr-photo">写真（任意・1枚）</label>
+        <input type="file" id="pr-photo" accept="image/*" onchange="onPracticePhotoSelected(this)" style="font-size: 12px;">
+        <div id="pr-photo-preview" class="req-photo-preview" style="display:none;">
+          <img id="pr-photo-img" alt="添付する写真のプレビュー">
+        </div>
+        <div class="form-hint" id="pr-photo-note"></div>
+        <button type="button" class="link-btn" id="pr-photo-remove" style="display:none; text-align:left; width:auto; margin-top:4px;" onclick="removePracticePhoto()">写真を外す</button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-action btn-cancel" id="pr-delete-btn" style="margin-right:auto; display:none;" onclick="deletePractice()">削除</button>
+        <button class="btn-action" style="border-color: var(--border); color: var(--text-sub);" onclick="closeModal('practice-modal')">キャンセル</button>
+        <button class="btn-main" style="padding: 8px 16px; flex: initial;" onclick="savePractice()">保存する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 練習ノート：コメント -->
+  <div class="modal" id="practice-comments-modal">
+    <div class="modal-content">
+      <div class="modal-title" id="practice-comments-title">コメント</div>
+      <div id="practice-comments-list" class="comment-list"></div>
+      <div class="form-group" style="margin-top:12px;">
+        <textarea id="practice-comment-input" rows="2" maxlength="300" placeholder="コメントを入力"></textarea>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-action" style="border-color: var(--border); color: var(--text-sub);" onclick="closePracticeComments()">閉じる</button>
+        <button class="btn-main" style="padding: 8px 16px; flex: initial;" onclick="sendPracticeComment()">送信</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 振替回数設定（admin / 幹部） -->
   <div class="modal" id="limit-modal">
     <div class="modal-content">
@@ -2900,7 +3450,7 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=32"></script>
+  <script type="module" src="app.js?v=33"></script>
 </body>
 
 </html>
