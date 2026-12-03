@@ -2469,6 +2469,31 @@
       margin-bottom: -6px;
     }
 
+    /* 練習なし（休業）の日 */
+    .status-card.closed {
+      background: #eceff1;
+      color: #455a64;
+    }
+
+    .count-closed {
+      color: #546e7a;
+      background: #e3e7ea;
+    }
+
+    .cal-cell.is-closed {
+      background: #eef1f3;
+    }
+
+    .cal-cell.is-closed .cal-date-num {
+      color: #90a4ae;
+    }
+
+    .closed-toggle {
+      display: block;
+      margin: -6px 0 16px auto;
+      font-size: 12px;
+    }
+
     /* 機能切り替え */
     .app-bar-text {
       flex: 1;
@@ -3450,7 +3475,7 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=33"></script>
+  <script type="module" src="app.js?v=34"></script>
 </body>
 
 </html>

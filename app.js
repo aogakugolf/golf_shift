@@ -65,6 +65,7 @@ const TAB_VIEWS = { home: 'dashboard-view', calendar: 'calendar-view', history: 
 const APP_TITLES = { shift: 'オークラ振替連絡', practice: '練習ノート' };
 let appMode = null; // 'switcher'（機能切り替え画面）/ 'shift'（振替連絡）/ 'practice'（練習ノート）
 let currentTab = 'home'; // 下部タブで表示中の画面
+let closedDays = {}; // 練習なし（休業）の日 'YYYY-MM-DD' -> 理由（config/closed）
 let masterConfig = clone(defaultMaster);
 let userDayRescheduleCounts = {};
 let pendingRequests = [];
@@ -337,6 +338,13 @@ function startListeners(isAdmin) {
     } else if (isAdmin) {
       setDoc(doc(db, 'config', 'master'), defaultMaster); // 初回だけ初期値を書き込む
     }
+    render();
+  }, onErr));
+
+  // 練習なし（休業）の日: config/closed = { dates: { 'YYYY-MM-DD': '理由' } }
+  unsubs.push(onSnapshot(doc(db, 'config', 'closed'), snap => {
+    const dates = snap.exists() ? snap.data().dates : null;
+    closedDays = dates && typeof dates === 'object' ? dates : {};
     render();
   }, onErr));
 
@@ -882,7 +890,7 @@ function renderTabs() {
       <div class="tab-item ${dateStr === selectedDateStr ? 'active' : ''}" data-date="${esc(dateStr)}">
         <div>${esc(WEEKDAYS[d.getDay()])}</div>
         <span class="tab-date">${d.getDate()}</span>
-        <span class="badge">${count}人</span>
+        <span class="badge">${isClosedDay(dateStr) ? '休業' : `${count}人`}</span>
       </div>`;
   }).join('');
 }
@@ -905,7 +913,21 @@ function renderContent() {
   }
 
   const statusBox = document.getElementById('status-container');
-  if (count < MIN_STAFF) {
+  const closed = isClosedDay(selectedDateStr);
+  // 幹部・管理者は、この日を「練習なし」にする／解除するボタン
+  const closeToggle = isStaffRole() && OPEN_DAYS.includes(dayName)
+    ? `<button class="btn-action closed-toggle${closed ? '' : ' btn-cancel'}" onclick="toggleClosedDay()">${closed ? '練習なしを解除' : 'この日を練習なしにする'}</button>`
+    : '';
+  const addBtn = document.getElementById('add-btn');
+  if (addBtn) addBtn.disabled = closed;
+  if (closed) {
+    const reason = closedReason(selectedDateStr);
+    statusBox.innerHTML = `
+      <div class="status-card closed">
+        <div class="status-title">🚫 練習なし${reason ? `（${esc(reason)}）` : ''}</div>
+        <div class="status-desc">この日は練習がありません。振替先・自由練習には選べません。</div>
+      </div>${closeToggle}`;
+  } else if (count < MIN_STAFF) {
     statusBox.innerHTML = `
       <div class="status-card danger">
         <div class="status-title">⚠️ 人員不足 (${count}/${MIN_STAFF}名)</div>
@@ -924,6 +946,7 @@ function renderContent() {
         <div class="status-desc">これ以上自由練習を追加できません。</div>
       </div>`;
   }
+  if (!closed && closeToggle) statusBox.insertAdjacentHTML('beforeend', closeToggle);
 
   // 自分の名前は常に一番上に表示（data-index は元の並びの番号のまま保つ）
   const isMine = item => !!currentMemberName && normName(item.name) === normName(currentMemberName);
@@ -1038,6 +1061,13 @@ function renderCalendar() {
         <div class="cal-cell is-sunday">
           <span class="cal-date-num">${day}</span>
           <span class="cal-badge count-off">休み</span>
+        </div>`;
+    } else if (isClosedDay(dateStr)) {
+      // 練習なし（休業）の日。タップすると振替画面（幹部・管理者はここで解除できる）
+      html += `
+        <div class="${cellClass} is-closed" onclick="onCalendarDateClick('${dateStr}')">
+          <span class="cal-date-num">${day}</span>
+          <span class="cal-badge count-closed">練習なし</span>
         </div>`;
     } else {
       const staffList = getShiftObjectsForDate(dateStr);
@@ -1385,7 +1415,9 @@ function renderMyShift() {
       }
 
       // 人数チェック（回答A2: 6人ジャストなら振替時に代理が必要）
-      const staffStatusBadge = totalStaff < MIN_STAFF
+      const staffStatusBadge = isClosedDay(dateStr)
+        ? `<span style="color:var(--text-sub); font-size:11px; font-weight:bold;">🚫 練習なし${closedReason(dateStr) ? `（${esc(closedReason(dateStr))}）` : ''}</span>`
+        : totalStaff < MIN_STAFF
         ? `<span style="color:var(--danger); font-size:11px; font-weight:bold;">⚠️ 人員不足 (${totalStaff}名)</span>`
         : totalStaff === MIN_STAFF
           ? `<span style="color:var(--warning); font-size:11px; font-weight:bold;">⚠️ 6名参加中 (振替は要代理)</span>`
@@ -1570,7 +1602,8 @@ function renderQuickTargetDatesGrid(originDateStr, fromDateStr = originDateStr) 
       count: members.length,
       isAlreadyIn: members.some(m => normName(m.name) === normName(currentMemberName)),
       isFull: members.length >= MAX_STAFF,
-      isFixedDay: fixedDays.includes(dayName)
+      isFixedDay: fixedDays.includes(dayName),
+      isClosed: isClosedDay(dateStr)
     });
   }
 
@@ -1580,11 +1613,14 @@ function renderQuickTargetDatesGrid(originDateStr, fromDateStr = originDateStr) 
   }
 
   grid.innerHTML = candidates.map(c => {
-    const disabled = c.isAlreadyIn || c.isFull || c.isFixedDay;
+    const disabled = c.isClosed || c.isAlreadyIn || c.isFull || c.isFixedDay;
     let statusText = '';
     let statusColor = 'var(--primary)';
 
-    if (c.isFixedDay) {
+    if (c.isClosed) {
+      statusText = '練習なし';
+      statusColor = 'var(--text-sub)';
+    } else if (c.isFixedDay) {
       statusText = '固定曜日';
       statusColor = 'var(--text-sub)';
     } else if (c.isAlreadyIn) {
@@ -1812,11 +1848,49 @@ jumpInput.addEventListener('click', () => {
 
 /* ============ 共通バリデーション ============ */
 // 振替先の日付チェック。問題があればメッセージを返す
+/* ---- 練習なし（休業）の日 ----
+   練習場の休業日などを幹部・管理者が設定する。練習なしの日は振替先・自由練習に選べない（admin も含む）。 */
+function isClosedDay(dateStr) {
+  return !!dateStr && Object.prototype.hasOwnProperty.call(closedDays, dateStr);
+}
+
+function closedReason(dateStr) {
+  const r = closedDays[dateStr];
+  return typeof r === 'string' ? r : '';
+}
+
+async function toggleClosedDay(dateStr = selectedDateStr) {
+  if (!requireStaff()) return;
+  const closing = !isClosedDay(dateStr);
+  let reason = '';
+  if (closing) {
+    const input = prompt(`${dateStr} を「練習なし」にします。\n理由を入力してください（例：練習場休業）。空欄でも設定できます。`, '練習場休業');
+    if (input === null) return; // キャンセル
+    reason = input.trim().slice(0, 50);
+  } else if (!(await askConfirm(`${dateStr} の「練習なし」を解除しますか？`))) {
+    return;
+  }
+  const next = { ...closedDays };
+  if (closing) next[dateStr] = reason;
+  else delete next[dateStr];
+  try {
+    await setDoc(doc(db, 'config', 'closed'), { dates: next });
+  } catch (e) {
+    console.error('Closed day save failed:', e);
+    alert('保存に失敗しました。もう一度お試しください。');
+    return;
+  }
+  alert(closing
+    ? `${dateStr} を「練習なし」にしました。\nこの日は振替先・自由練習に選べなくなります。`
+    : `${dateStr} の「練習なし」を解除しました。`);
+}
+
 function validateTargetDate(targetDate, originDate, name) {
   if (!targetDate || targetDate === originDate) return '別の日付を正しく選択してください。';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) return '日付の形式が正しくありません。';
   if (Number.isNaN(new Date(targetDate.replace(/-/g, '/')).getTime())) return '日付が正しくありません。';
   if (!OPEN_DAYS.includes(getDayName(targetDate))) return '日曜日は活動日ではないため振替できません。';
+  if (isClosedDay(targetDate)) return `${targetDate} は練習なし（休業）のため振替できません。`;
   if (targetDate < formatDate(new Date())) return '過去の日付には振替できません。';
   const members = getShiftObjectsForDate(targetDate);
   if (members.length >= MAX_STAFF) return `${targetDate} は最大人数の${MAX_STAFF}名に達しているため振替できません。`;
@@ -1920,6 +1994,11 @@ function setMinDate(inputId) {
 async function addFreeShift() {
   const members = getShiftObjectsForDate(selectedDateStr);
   if (members.length >= MAX_STAFF) return;
+
+  if (isClosedDay(selectedDateStr)) {
+    alert(`${selectedDateStr} は練習なし（休業）のため、自由練習を追加できません。`);
+    return;
+  }
 
   const name = normName(currentMemberName);
   if (!name) { alert('ログインしてください。'); return; }
@@ -3207,7 +3286,7 @@ Object.assign(window, {
   openRulesModal, startRulesEdit, cancelRulesEdit, saveRules, openLimitModal, saveLimit, onReqPhotoSelected, clearReqPhoto,
   openDataModal, changeWeek, addFreeShift, toggleReqTypeUI, closeModal, submitSpecialRequest,
   saveMasterConfig, executeReschedule, exportData, importData, resetRescheduleCounts, resetAllData,
-  switchView, showTab, showSwitcher, enterApp, changeCalendarMonth, onCalendarDateClick,
+  switchView, showTab, showSwitcher, enterApp, toggleClosedDay, changeCalendarMonth, onCalendarDateClick,
   changePracticeMonth, openPracticeEditor, onPracticePhotoSelected, removePracticePhoto, savePractice, deletePractice,
   closePracticeComments, sendPracticeComment,
   toggleExtensionMode, submitExtensionRequest, openAllHistory, showSignup, showLogin, handleSignup, openRolesModal, changeUserRole, sendPasswordResetEmailForUser, deleteUserAccount, toggleUserDetail,
