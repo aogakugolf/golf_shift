@@ -890,7 +890,7 @@ function renderTabs() {
       <div class="tab-item ${dateStr === selectedDateStr ? 'active' : ''}" data-date="${esc(dateStr)}">
         <div>${esc(WEEKDAYS[d.getDay()])}</div>
         <span class="tab-date">${d.getDate()}</span>
-        <span class="badge">${isClosedDay(dateStr) ? '休業' : `${count}人`}</span>
+        <span class="badge">${isClosedDay(dateStr) ? '休み' : `${count}人`}</span>
       </div>`;
   }).join('');
 }
@@ -916,7 +916,7 @@ function renderContent() {
   const closed = isClosedDay(selectedDateStr);
   // 幹部・管理者は、この日を「練習なし」にする／解除するボタン
   const closeToggle = isStaffRole() && OPEN_DAYS.includes(dayName)
-    ? `<button class="btn-action closed-toggle${closed ? '' : ' btn-cancel'}" onclick="toggleClosedDay()">${closed ? '練習なしを解除' : 'この日を練習なしにする'}</button>`
+    ? `<button class="btn-action closed-toggle${closed ? '' : ' btn-cancel'}" onclick="toggleClosedDay()">${closed ? '休みを解除' : 'この日を休みにする'}</button>`
     : '';
   const addBtn = document.getElementById('add-btn');
   if (addBtn) addBtn.disabled = closed;
@@ -924,7 +924,7 @@ function renderContent() {
     const reason = closedReason(selectedDateStr);
     statusBox.innerHTML = `
       <div class="status-card closed">
-        <div class="status-title">🚫 練習なし${reason ? `（${esc(reason)}）` : ''}</div>
+        <div class="status-title">🚫 休み${reason ? `（${esc(reason)}）` : ''}</div>
         <div class="status-desc">この日は練習がありません。振替先・自由練習には選べません。</div>
       </div>${closeToggle}`;
   } else if (count < MIN_STAFF) {
@@ -1067,7 +1067,7 @@ function renderCalendar() {
       html += `
         <div class="${cellClass} is-closed" onclick="onCalendarDateClick('${dateStr}')">
           <span class="cal-date-num">${day}</span>
-          <span class="cal-badge count-closed">練習なし</span>
+          <span class="cal-badge count-closed">休み</span>
         </div>`;
     } else {
       const staffList = getShiftObjectsForDate(dateStr);
@@ -1416,7 +1416,7 @@ function renderMyShift() {
 
       // 人数チェック（回答A2: 6人ジャストなら振替時に代理が必要）
       const staffStatusBadge = isClosedDay(dateStr)
-        ? `<span style="color:var(--text-sub); font-size:11px; font-weight:bold;">🚫 練習なし${closedReason(dateStr) ? `（${esc(closedReason(dateStr))}）` : ''}</span>`
+        ? `<span style="color:var(--text-sub); font-size:11px; font-weight:bold;">🚫 休み${closedReason(dateStr) ? `（${esc(closedReason(dateStr))}）` : ''}</span>`
         : totalStaff < MIN_STAFF
         ? `<span style="color:var(--danger); font-size:11px; font-weight:bold;">⚠️ 人員不足 (${totalStaff}名)</span>`
         : totalStaff === MIN_STAFF
@@ -1618,7 +1618,7 @@ function renderQuickTargetDatesGrid(originDateStr, fromDateStr = originDateStr) 
     let statusColor = 'var(--primary)';
 
     if (c.isClosed) {
-      statusText = '練習なし';
+      statusText = '休み';
       statusColor = 'var(--text-sub)';
     } else if (c.isFixedDay) {
       statusText = '固定曜日';
@@ -1864,10 +1864,10 @@ async function toggleClosedDay(dateStr = selectedDateStr) {
   const closing = !isClosedDay(dateStr);
   let reason = '';
   if (closing) {
-    const input = prompt(`${dateStr} を「練習なし」にします。\n理由を入力してください（例：練習場休業）。空欄でも設定できます。`, '練習場休業');
+    const input = prompt(`${dateStr} を「休み」にします。\n理由を入力してください（例：練習場休業）。空欄でも設定できます。`, '練習場休業');
     if (input === null) return; // キャンセル
     reason = input.trim().slice(0, 50);
-  } else if (!(await askConfirm(`${dateStr} の「練習なし」を解除しますか？`))) {
+  } else if (!(await askConfirm(`${dateStr} の「休み」を解除しますか？`))) {
     return;
   }
   const next = { ...closedDays };
@@ -1881,8 +1881,8 @@ async function toggleClosedDay(dateStr = selectedDateStr) {
     return;
   }
   alert(closing
-    ? `${dateStr} を「練習なし」にしました。\nこの日は振替先・自由練習に選べなくなります。`
-    : `${dateStr} の「練習なし」を解除しました。`);
+    ? `${dateStr} を「休み」にしました。\nこの日は振替先・自由練習に選べなくなります。`
+    : `${dateStr} の「休み」を解除しました。`);
 }
 
 function validateTargetDate(targetDate, originDate, name) {
@@ -1890,7 +1890,7 @@ function validateTargetDate(targetDate, originDate, name) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) return '日付の形式が正しくありません。';
   if (Number.isNaN(new Date(targetDate.replace(/-/g, '/')).getTime())) return '日付が正しくありません。';
   if (!OPEN_DAYS.includes(getDayName(targetDate))) return '日曜日は活動日ではないため振替できません。';
-  if (isClosedDay(targetDate)) return `${targetDate} は練習なし（休業）のため振替できません。`;
+  if (isClosedDay(targetDate)) return `${targetDate} は休みのため振替できません。`;
   if (targetDate < formatDate(new Date())) return '過去の日付には振替できません。';
   const members = getShiftObjectsForDate(targetDate);
   if (members.length >= MAX_STAFF) return `${targetDate} は最大人数の${MAX_STAFF}名に達しているため振替できません。`;
@@ -1996,7 +1996,7 @@ async function addFreeShift() {
   if (members.length >= MAX_STAFF) return;
 
   if (isClosedDay(selectedDateStr)) {
-    alert(`${selectedDateStr} は練習なし（休業）のため、自由練習を追加できません。`);
+    alert(`${selectedDateStr} は休みのため、自由練習を追加できません。`);
     return;
   }
 
