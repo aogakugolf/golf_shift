@@ -3720,9 +3720,9 @@
           <ul>
             <li>ペナルティーを受けた場合、その日から2週間以内にペナルティーの量に応じた反省文、ランニング等を実行し、各主将に提出すること</li>
             <li>ペナは受けた日から6か月たつと自動で消えます（個人ペナ・同期ペナの集計からも外れます）</li>
-            <li>1ペナ：厳重注意＋反省文</li>
+            <li>1ペナ：厳重注意、反省文（原稿用紙1枚）</li>
             <li>2ペナ：7kmラン</li>
-            <li>3ペナ以降：14kmラン</li>
+            <li>3ペナ以降：各回14kmラン</li>
           </ul>
           <h4>② 同期ペナ</h4>
           <ul>
@@ -4250,7 +4250,13 @@
       </div>
       <div class="form-group">
         <label for="pena-import-text">貼り付け</label>
-        <textarea id="pena-import-text" class="pena-text-area" rows="8" placeholder="1ペナ  反省文&#10;小秋元 ショートコース遅刻7/11&#10;&#10;2ペナ 7キロラン&#10;石川 オークラ当日振替9/11  オークラ当日振替11/9"></textarea>
+        <textarea id="pena-import-text" class="pena-text-area" rows="8" placeholder="1ペナ 厳重注意、反省文(原稿用紙1枚)&#10;小秋元 ショートコース遅刻7/11&#10;&#10;2ペナ 7kmラン&#10;石川 オークラ当日振替 9/11、オークラ当日振替11/9"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="pena-checkbox-row">
+          <input type="checkbox" id="pena-import-replace" onchange="setPenaltyImportReplace(this.checked)">
+          <span>貼り付けた一覧を最新として置き換える（一覧にない既存の記録は削除）</span>
+        </label>
       </div>
       <button type="button" class="btn-action" style="width:100%; margin-bottom:10px;" onclick="parsePenaltyImport()">読み取って確認する</button>
       <div id="pena-import-preview" class="pena-import-preview" style="display:none;"></div>

@@ -3423,9 +3423,9 @@ function filterPenaltyByMember(name) {
 
 // 個人ペナの段階（従来の書き方「1ペナ 反省文 / 2ペナ 7キロラン / 3ペナ 14キロ」に合わせる）
 function individualPenaltyTier(total) {
-  if (total >= 3) return { level: 3, label: '14kmラン', heading: '3ペナ以上　14キロラン', exportHeading: '3ペナ 14キロ', cls: 't3' };
-  if (total === 2) return { level: 2, label: '7kmラン', heading: '2ペナ　7キロラン', exportHeading: '2ペナ 7キロラン', cls: 't2' };
-  return { level: 1, label: '反省文', heading: '1ペナ　厳重注意＋反省文', exportHeading: '1ペナ 反省文', cls: 't1' };
+  if (total >= 3) return { level: 3, label: '14kmラン', heading: '3ペナ以降　各回14kmラン', exportHeading: '3ペナ以降 各回14kmラン', cls: 't3' };
+  if (total === 2) return { level: 2, label: '7kmラン', heading: '2ペナ　7kmラン', exportHeading: '2ペナ 7kmラン', cls: 't2' };
+  return { level: 1, label: '反省文', heading: '1ペナ　厳重注意、反省文（原稿用紙1枚）', exportHeading: '1ペナ 厳重注意、反省文(原稿用紙1枚)', cls: 't1' };
 }
 
 // 実施期限：ペナルティを受けた日から2週間以内
@@ -3657,6 +3657,7 @@ function renderPenaltyMembers(meta) {
           <div class="pena-member-items">${itemsHtml}</div>
           <div class="pena-member-bottom">
             ${statusHtml}
+            ${m.total >= 3 ? `<span class="pena-remain">14kmラン × ${m.total - 2}回</span>` : ''}
             ${m.openCount > 0 && m.openCount < m.total ? `<span class="pena-remain has-open">未消化 ${m.openCount}ペナ</span>` : ''}
           </div>
         </div>`;
@@ -3917,28 +3918,24 @@ async function savePenaltySettings() {
 }
 
 /* ---------- 従来の書き方でテキスト書き出し（LINE等に貼る用） ---------- */
-const PENALTY_EXPORT_RULE = 'ペナルティーを受けた場合、その日から2週間以内にペナルティーの量に応じた反省文、ランニング等を実行し、各主将に提出すること。';
 
 function buildPenaltyExportText(onlyOpen) {
   const meta = quarterMeta(penaltyQuarter.fy, penaltyQuarter.q);
   let members = buildPenaltyMemberSummaries(getScopedPenaltyRecords(meta));
   if (onlyOpen) members = members.filter(m => m.openCount > 0);
-  const lines = [
-    PENALTY_EXPORT_RULE,
-    '',
-    `1年${penaltyBorders['1']}ペナ、2年${penaltyBorders['2']}ペナ、3年${penaltyBorders['3']}ペナ`
-  ];
+  const lines = [];
   [1, 2, 3].forEach(level => {
     const group = members
       .filter(m => m.tier.level === level)
       .sort((a, b) => a.grade - b.grade || (a.items[0]?.date || '').localeCompare(b.items[0]?.date || ''));
     if (!group.length) return;
-    lines.push('', individualPenaltyTier(level).exportHeading);
+    if (lines.length) lines.push('');
+    lines.push(individualPenaltyTier(level).exportHeading);
     group.forEach(m => {
       lines.push(`${m.name} ${m.items.map(penaltyItemText).join('、')}`);
     });
   });
-  if (!members.length) lines.push('', '（該当するペナルティはありません）');
+  if (!members.length) lines.push('（該当するペナルティはありません）');
   return lines.join('\n');
 }
 
@@ -3977,6 +3974,24 @@ async function copyPenaltyExport() {
    名前のない行（「　　オークラ遅刻10/31」など）は直前の人の続きとして扱う。 */
 let penaltyImportPeople = []; // [{ name, grade, done, tierCount, items: [{ reason, date, dup }] }]
 let penaltyImportErrors = [];
+let penaltyImportReplace = false; // true: 貼り付けた一覧にない既存の記録を削除する（一覧を最新の正とする）
+
+function penaltyImportKey(name, date, reason) {
+  return `${normName(name)}|${date}|${normName(reason)}`;
+}
+
+// 置き換えモードで削除される既存記録
+function penaltyImportDeletions() {
+  if (!penaltyImportReplace || !penaltyImportPeople.length) return [];
+  const keep = new Set();
+  penaltyImportPeople.forEach(p => p.items.forEach(it => keep.add(penaltyImportKey(p.name, it.date, it.reason))));
+  return penaltyRecords.filter(r => !keep.has(penaltyImportKey(r.name, r.date, r.reason)));
+}
+
+function setPenaltyImportReplace(on) {
+  penaltyImportReplace = !!on;
+  renderPenaltyImportPreview();
+}
 
 const PENA_IMPORT_DATE_RE = /(\d{1,2})\s*[\/月]\s*(\d{1,2})日?/;
 
@@ -4051,6 +4066,8 @@ function openPenaltyImport() {
   fyInput.value = String(getPenaltyQuarterFromDate(formatDate(new Date())).fy);
   penaltyImportPeople = [];
   penaltyImportErrors = [];
+  penaltyImportReplace = false;
+  document.getElementById('pena-import-replace').checked = false;
   renderPenaltyImportPreview();
   document.getElementById('penalty-import-modal').style.display = 'flex';
 }
@@ -4111,26 +4128,33 @@ function renderPenaltyImportPreview() {
         ${warn}
       </div>`;
   }).join('');
+  const deletions = penaltyImportDeletions();
+  const delHtml = deletions.length
+    ? `<div class="pena-import-errors"><strong>一覧にないため削除される記録（${deletions.length}件）</strong>${deletions
+        .map(r => `<div>${esc(r.name || '')} ${esc(r.reason || '')}${esc(penaltyShortDate(r.date))}${r.done ? '（消化済）' : ''}</div>`).join('')}</div>`
+    : '';
   const errHtml = penaltyImportErrors.length
     ? `<div class="pena-import-errors"><strong>読み取れなかった行（取り込まれません）</strong>${penaltyImportErrors.map(e => `<div>${esc(e)}</div>`).join('')}</div>`
     : '';
   box.innerHTML = `
-    <div class="pena-import-summary">${penaltyImportPeople.length}人・${newCount}件を取り込みます${dupCount ? `（6か月経過・登録済の ${dupCount}件はスキップ）` : ''}</div>
+    <div class="pena-import-summary">${penaltyImportPeople.length}人・${newCount}件を取り込みます${dupCount ? `（6か月経過・登録済の ${dupCount}件はスキップ）` : ''}${deletions.length ? `／${deletions.length}件を削除` : ''}</div>
     <div class="pena-import-bulk">
       学年が未選択の人をまとめて：
       <button type="button" class="pena-chip" data-import-bulk-grade="1">1年</button>
       <button type="button" class="pena-chip" data-import-bulk-grade="2">2年</button>
       <button type="button" class="pena-chip" data-import-bulk-grade="3">3年</button>
     </div>
+    ${delHtml}
     ${rows}
     ${errHtml}`;
-  if (saveBtn) saveBtn.disabled = newCount === 0;
+  if (saveBtn) saveBtn.disabled = newCount === 0 && deletions.length === 0;
 }
 
 async function savePenaltyImport() {
   if (!requireStaff()) return;
   const targets = penaltyImportPeople.filter(p => p.items.some(it => !it.dup));
-  if (!targets.length) { alert('取り込む記録がありません。'); return; }
+  const deletions = penaltyImportDeletions();
+  if (!targets.length && !deletions.length) { alert('取り込む記録がありません。'); return; }
   const missing = targets.filter(p => !PENALTY_GRADES.includes(Number(p.grade)));
   if (missing.length) {
     alert(`学年を選んでください：${missing.map(p => p.name).join('、')}`);
@@ -4138,7 +4162,10 @@ async function savePenaltyImport() {
   }
   const records = [];
   targets.forEach(p => p.items.forEach(it => { if (!it.dup) records.push({ p, it }); }));
-  if (!(await askConfirm(`${targets.length}人・${records.length}件のペナ記録を登録しますか？`))) return;
+  const confirmMsg = deletions.length
+    ? `${records.length}件を登録し、一覧にない ${deletions.length}件を削除します。よろしいですか？（削除した記録は元に戻せません）`
+    : `${targets.length}人・${records.length}件のペナ記録を登録しますか？`;
+  if (!(await askConfirm(confirmMsg))) return;
 
   const now = Date.now();
   const actor = normName(currentMemberName || '').slice(0, 30);
@@ -4162,6 +4189,11 @@ async function savePenaltyImport() {
       });
       await batch.commit();
     }
+    for (let i = 0; i < deletions.length; i += 400) {
+      const batch = writeBatch(db);
+      deletions.slice(i, i + 400).forEach(r => batch.delete(doc(db, 'penalties', r.id)));
+      await batch.commit();
+    }
   } catch (e) {
     console.error('Penalty import failed:', e);
     alert('取り込みに失敗しました。もう一度お試しください。');
@@ -4174,7 +4206,7 @@ async function savePenaltyImport() {
   penaltyScope = 'all';
   penaltyTab = 'member';
   renderPenalty();
-  alert(`${records.length}件のペナ記録を取り込みました。`);
+  alert(deletions.length ? `${records.length}件を取り込み、${deletions.length}件を削除しました。` : `${records.length}件のペナ記録を取り込みました。`);
 }
 
 const penaImportPreviewEl = document.getElementById('pena-import-preview');
@@ -4296,7 +4328,7 @@ Object.assign(window, {
   changePenaltyQuarter, switchPenaltyTab, setPenaltyScope, setPenaltyStatusFilter, setPenaltyGradeFilter,
   clearPenaltyMemberFilter, openPenaltyModal, savePenalty, deletePenalty, onPenaltyNameInput,
   setPenaltyReasonPreset, openPenaltySettings, savePenaltySettings,
-  openPenaltyExport, refreshPenaltyExport, copyPenaltyExport, openPenaltyImport, parsePenaltyImport, savePenaltyImport,
+  openPenaltyExport, refreshPenaltyExport, copyPenaltyExport, openPenaltyImport, parsePenaltyImport, savePenaltyImport, setPenaltyImportReplace,
   toggleExtensionMode, submitExtensionRequest, openAllHistory, showSignup, showLogin, handleSignup, openRolesModal, changeUserRole, sendPasswordResetEmailForUser, deleteUserAccount, toggleUserDetail,
   addMasterMember, removeMasterMember,
   renderMyShift, openQuickRescheduleModal, toggleQuickExtensionMode, submitQuickExtension, selectQuickTargetDate, onQuickCustomDateSelect, confirmQuickReschedule,
