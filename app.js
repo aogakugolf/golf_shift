@@ -3226,7 +3226,8 @@ function resetAllData() {
    penalties/{自動ID} = ペナルティ記録（全員が閲覧、作成・編集・削除は admin / 幹部のみ）
    config/penalty = 学年ボーダーライン設定 & 同期ペナ実施済状態
    ① 個人ペナ: 1ペナ=厳重注意＋反省文 / 2ペナ=7kmラン / 3ペナ以降=14kmラン
-   ② 同期ペナ: 4・7・10・1月開始の3か月集計。到達7km、超過+2km/ペナ、2回連続到達で+2km上乗せ */
+   ② 同期ペナ: 受けた日から6か月以内のペナを学年ごとに合計（6か月たったペナは自動で消える）。
+      到達7km、超過+2km/ペナ。 */
 const DEFAULT_PENALTY_BORDERS = { '1': 5, '2': 4, '3': 5 };
 const PENALTY_GRADES = [1, 2, 3];
 const QUARTER_MONTH_RANGES = {
@@ -3281,7 +3282,6 @@ let penaltyGradeFilter = 'all';     // 'all' | '1' | '2' | '3'
 let penaltyMemberFilter = '';       // メンバー名で絞り込み
 let penaltyRecords = [];            // 全記録（日付降順）
 let penaltyBorders = { ...DEFAULT_PENALTY_BORDERS };
-let penaltyCohortDone = {};         // `${fy}Q${q}_${grade}` -> true
 let penaltyUnsub = null;
 let penaltyConfigUnsub = null;
 let editingPenaltyId = '';
@@ -3321,7 +3321,6 @@ function startPenaltyListeners() {
     snap => {
       const data = snap.exists() ? snap.data() : {};
       penaltyBorders = sanitizePenaltyBorders(data.borders);
-      penaltyCohortDone = data.cohortDone && typeof data.cohortDone === 'object' ? { ...data.cohortDone } : {};
       renderPenalty();
     },
     e => {
@@ -3482,39 +3481,24 @@ function penaltyItemText(r) {
   return `${r.reason || ''}${penaltyShortDate(r.date)}${cnt > 1 ? `（${cnt}ペナ）` : ''}`;
 }
 
-function cohortTotalFor(grade, fy, q) {
-  const key = quarterKeyOf(fy, q);
+// 学年の同期ペナ合計（penaltyRecords は6か月たったものを除外済み）
+function cohortTotalFor(grade) {
   return penaltyRecords.reduce((sum, r) => {
     if (Number(r.grade) !== grade) return sum;
-    const rq = getPenaltyQuarterFromDate(r.date);
-    if (quarterKeyOf(rq.fy, rq.q) !== key) return sum;
     return sum + (Number.isInteger(r.count) ? r.count : 1);
   }, 0);
 }
 
-// 同期ペナの計算（ボーダー到達: 7km、超過1ペナごとに+2km、2回連続到達でさらに+2km上乗せ）
-function calcCohortStatus(grade, fy, q) {
+// 同期ペナの計算（ボーダー到達: 7km、超過1ペナごとに+2km）
+function calcCohortStatus(grade) {
   const border = penaltyBorders[String(grade)] || DEFAULT_PENALTY_BORDERS[String(grade)];
-  const total = cohortTotalFor(grade, fy, q);
-  const pq = prevQuarter(fy, q);
-  const prevTotal = cohortTotalFor(grade, pq.fy, pq.q);
+  const total = cohortTotalFor(grade);
   const reached = total >= border;
-  const prevReached = prevTotal >= border;
-  const key = quarterKeyOf(fy, q);
-  const done = !!penaltyCohortDone[`${key}_${grade}`];
-
-  if (!reached) {
-    return {
-      grade, border, total, prevTotal, reached: false, prevReached, done: false,
-      overCount: 0, extraKm: 0, streakKm: 0, totalKm: 0, remain: border - total
-    };
-  }
-  const overCount = total - border;
+  const overCount = reached ? total - border : 0;
   const extraKm = overCount * 2;
-  const streakKm = prevReached ? 2 : 0;
   return {
-    grade, border, total, prevTotal, reached: true, prevReached, done,
-    overCount, extraKm, streakKm, totalKm: 7 + extraKm + streakKm, remain: 0
+    grade, border, total, reached, overCount, extraKm,
+    totalKm: reached ? 7 + extraKm : 0, remain: reached ? 0 : border - total
   };
 }
 
@@ -3551,6 +3535,10 @@ function renderPenalty() {
     btn.classList.toggle('active', btn.dataset.penaGrade === penaltyGradeFilter);
   });
 
+  // 同期ペナは期間で区切らないので、期間の切り替えは個人ペナ・記録一覧のときだけ表示
+  const quarterSection = document.getElementById('penalty-quarter-section');
+  if (quarterSection) quarterSection.style.display = penaltyTab === 'cohort' ? 'none' : '';
+
   renderPenaltyCohort(meta);
   renderPenaltyMembers(meta);
   renderPenaltyList(meta);
@@ -3560,38 +3548,25 @@ function renderPenaltyCohort(meta) {
   const listEl = document.getElementById('penalty-cohort-list');
   const totalTag = document.getElementById('penalty-cohort-total-tag');
   if (!listEl) return;
-  const staff = isStaffRole();
-  const statuses = PENALTY_GRADES.map(g => calcCohortStatus(g, meta.fy, meta.q));
+  const statuses = PENALTY_GRADES.map(g => calcCohortStatus(g));
   const sumAll = statuses.reduce((s, x) => s + x.total, 0);
   if (totalTag) totalTag.textContent = `合計 ${sumAll}ペナ`;
 
   listEl.innerHTML = statuses.map(s => {
     const pct = Math.min(100, Math.round((s.total / Math.max(1, s.border)) * 100));
     const isNear = !s.reached && s.remain === 1;
-    const state = s.reached ? (s.done ? 'done' : 'danger') : (isNear ? 'warn' : 'safe');
-    const cardCls = s.reached ? (s.done ? ' is-done' : ' is-danger') : (isNear ? ' is-warn' : '');
+    const state = s.reached ? 'danger' : (isNear ? 'warn' : 'safe');
+    const cardCls = s.reached ? ' is-danger' : (isNear ? ' is-warn' : '');
     const badgeText = s.reached
-      ? (s.done ? `実施済（${s.totalKm}km）` : `${s.totalKm}kmラン`)
+      ? `${s.totalKm}kmラン`
       : `クリア（あと${s.remain}）`;
 
     let breakdownHtml = '';
     if (s.reached) {
       const parts = ['基本7km'];
       if (s.extraKm > 0) parts.push(`超過${s.extraKm}km（＋${s.overCount}ペナ）`);
-      if (s.streakKm > 0) parts.push(`連続超過${s.streakKm}km`);
       breakdownHtml = `<div class="cohort-breakdown">${parts.join(' ＋ ')} ＝ <strong>${s.totalKm}kmラン</strong></div>`;
     }
-
-    let streakNote = '';
-    if (s.prevReached && !s.reached) {
-      streakNote = `<div class="cohort-streak-note">前期ボーダー到達（${s.prevTotal}/${s.border}ペナ）→ 今期到達すると連続＋2km上乗せ</div>`;
-    } else if (s.prevReached && s.reached) {
-      streakNote = `<div class="cohort-streak-note">2期連続ボーダー到達（前期 ${s.prevTotal}/${s.border}ペナ）のため＋2km上乗せ中</div>`;
-    }
-
-    const doneBtn = staff && s.reached
-      ? `<div class="cohort-foot"><button type="button" class="btn-action" data-cohort-toggle="${s.grade}">${s.done ? '未実施に戻す' : 'ラン実施済にする'}</button></div>`
-      : '';
 
     return `
       <div class="cohort-card${cardCls}">
@@ -3603,10 +3578,8 @@ function renderPenaltyCohort(meta) {
           <span class="cohort-badge ${state}">${badgeText}</span>
         </div>
         <div class="cohort-bar"><div class="cohort-bar-fill ${state}" style="width:${pct}%"></div></div>
-        <div class="cohort-detail">${s.reached ? 'ボーダーライン到達／超過' : `ボーダーラインまであと${s.remain}ペナ`}（前期：${s.prevTotal}/${s.border}ペナ）</div>
+        <div class="cohort-detail">${s.reached ? 'ボーダーライン到達／超過' : `ボーダーラインまであと${s.remain}ペナ`}</div>
         ${breakdownHtml}
-        ${streakNote}
-        ${doneBtn}
       </div>`;
   }).join('');
 }
@@ -3862,25 +3835,6 @@ async function togglePenaltyDone(id) {
   }
 }
 
-async function toggleCohortDone(grade) {
-  if (!requireStaff()) return;
-  const key = `${quarterKeyOf(penaltyQuarter.fy, penaltyQuarter.q)}_${grade}`;
-  const nextDone = { ...penaltyCohortDone };
-  if (nextDone[key]) delete nextDone[key];
-  else nextDone[key] = true;
-  try {
-    await setDoc(doc(db, 'config', 'penalty'), {
-      borders: penaltyBorders,
-      cohortDone: nextDone,
-      updatedAt: Date.now(),
-      updatedBy: normName(currentMemberName || '').slice(0, 30)
-    });
-  } catch (e) {
-    console.error('Cohort done save failed:', e);
-    alert('状態の更新に失敗しました。もう一度お試しください。');
-  }
-}
-
 function openPenaltySettings() {
   if (!requireStaff()) return;
   PENALTY_GRADES.forEach(g => {
@@ -3904,7 +3858,6 @@ async function savePenaltySettings() {
   try {
     await setDoc(doc(db, 'config', 'penalty'), {
       borders: nextBorders,
-      cohortDone: penaltyCohortDone,
       updatedAt: Date.now(),
       updatedBy: normName(currentMemberName || '').slice(0, 30)
     });
@@ -4236,8 +4189,6 @@ if (penaImportPreviewEl) {
 const penaltyViewEl = document.getElementById('penalty-view');
 if (penaltyViewEl) {
   penaltyViewEl.addEventListener('click', e => {
-    const cohortBtn = e.target.closest('button[data-cohort-toggle]');
-    if (cohortBtn) { toggleCohortDone(Number(cohortBtn.dataset.cohortToggle)); return; }
     const memberCard = e.target.closest('[data-pena-member]');
     if (memberCard) { filterPenaltyByMember(memberCard.dataset.penaMember); return; }
     const doneBtn = e.target.closest('button[data-pena-toggle-done]');

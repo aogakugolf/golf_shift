@@ -3640,8 +3640,8 @@
         <button class="btn-reschedule-quick staff-only" style="display:none;" onclick="openPenaltyModal()">＋ 記録する</button>
       </div>
 
-      <!-- 集計期間（四半期：4・7・10・1月開始） -->
-      <div class="dashboard-section">
+      <!-- 集計期間（四半期：4・7・10・1月開始）※個人ペナ・記録一覧の「この期」用 -->
+      <div class="dashboard-section" id="penalty-quarter-section">
         <div class="section-header cal-nav">
           <button class="icon-btn" onclick="changePenaltyQuarter(-1)" aria-label="前の期間">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
@@ -3667,6 +3667,7 @@
           <h3>学年別・同期ペナ集計</h3>
           <span class="my-shift-user-tag" id="penalty-cohort-total-tag">合計 0ペナ</span>
         </div>
+        <div class="form-hint" style="margin-bottom:10px;">受けた日から6か月以内のペナをすべて数えます（6か月たったペナは自動で消え、数えません）</div>
         <div id="penalty-cohort-list" class="cohort-list"></div>
       </div>
 
@@ -3726,10 +3727,9 @@
           </ul>
           <h4>② 同期ペナ</h4>
           <ul>
-            <li>集計期間：4月・7月・10月・1月開始の3か月ごと</li>
+            <li>集計対象：受けた日から6か月以内のペナすべて（6か月たったペナは自動で消え、数えません）</li>
             <li id="penalty-rules-borders">ボーダーライン：1年生 5ペナ／2年生 4ペナ／3年生 5ペナ（学年人数 × 1/4 基準）</li>
             <li>ラン距離：ボーダーライン到達で7km、1ペナ超過ごとに＋2km</li>
-            <li>2回連続でボーダーライン到達・超過した場合は、さらに＋2km上乗せ（例：2年生が6月に4ペナ→7km、9月に5ペナ→7+2+2=11km）</li>
           </ul>
         </div>
       </details>
