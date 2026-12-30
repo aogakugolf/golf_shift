@@ -2452,6 +2452,31 @@
 
     .pi-green { background: var(--grad-primary); }
     .pi-gold { background: linear-gradient(135deg, #d8b46a 0%, #b88a35 100%); box-shadow: 0 8px 18px rgba(160, 120, 40, 0.28); }
+    .pi-red { background: linear-gradient(135deg, #e0485a 0%, #b51228 100%); box-shadow: 0 8px 18px rgba(181, 18, 40, 0.24); }
+
+    #switcher-view .portal-app-wide {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      align-items: center;
+      text-align: left;
+      padding: 18px 20px;
+      gap: 16px;
+    }
+
+    #switcher-view .portal-app-wide .portal-icon {
+      width: 62px;
+      height: 62px;
+      border-radius: 20px;
+      margin-bottom: 0;
+      flex-shrink: 0;
+    }
+
+    .portal-app-text {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
 
     .portal-name {
       font-size: 15px;
@@ -2597,11 +2622,566 @@
       border-radius: 24px;
     }
 
-    /* 練習ノートでは振替用の下部タブを出さないので、下の余白を詰める */
+    /* 練習ノート・ペナノートでは振替用の下部タブを出さないので、下の余白を詰める */
     body.mode-practice,
+    body.mode-penalty,
     body.mode-switcher {
       padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
     }
+
+    /* ======================================================
+       ペナノート
+       ====================================================== */
+    .penalty-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+    }
+
+    .penalty-settings-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-sub);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .penalty-settings-btn:active {
+      background: var(--surface-2);
+    }
+
+    .penalty-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .penalty-title-row .page-title {
+      margin-bottom: 0;
+    }
+
+    .penalty-quarter-sub {
+      text-align: center;
+      font-size: 12px;
+      color: var(--ink-sub);
+      margin-top: -6px;
+      margin-bottom: 2px;
+    }
+
+    .penalty-subtabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--surface-2);
+      padding: 4px;
+      border-radius: 12px;
+      margin-bottom: 14px;
+    }
+
+    .penalty-subtab {
+      border: none;
+      background: transparent;
+      color: var(--ink-sub);
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px 6px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .penalty-subtab.active {
+      background: var(--surface);
+      color: var(--primary-dark);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    }
+
+    .cohort-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .cohort-card {
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      background: var(--surface);
+    }
+
+    .cohort-card.is-warn {
+      border-color: rgba(181, 122, 0, 0.45);
+      background: #fffdf7;
+    }
+
+    .cohort-card.is-danger {
+      border-color: rgba(217, 4, 41, 0.4);
+      background: #fff9fa;
+    }
+
+    .cohort-card.is-done {
+      border-color: rgba(0, 98, 65, 0.35);
+      background: #f8fcf9;
+    }
+
+    .cohort-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .cohort-grade-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .grade-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .grade-1 { background: #e0f2fe; color: #075985; }
+    .grade-2 { background: var(--green-tint); color: var(--green-deep); }
+    .grade-3 { background: #fbf3e2; color: #8a6420; }
+
+    .cohort-count {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .cohort-count small {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-sub);
+    }
+
+    .cohort-badge {
+      font-size: 12px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .cohort-badge.safe { background: var(--green-tint); color: var(--green-deep); }
+    .cohort-badge.warn { background: var(--amber-tint); color: #8a5a00; }
+    .cohort-badge.danger { background: var(--danger-bg); color: var(--danger); }
+    .cohort-badge.done { background: var(--green-tint); color: var(--primary-dark); }
+
+    .cohort-bar {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: #e7eeea;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+
+    .cohort-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    .cohort-bar-fill.safe { background: var(--primary); }
+    .cohort-bar-fill.warn { background: #d99000; }
+    .cohort-bar-fill.danger { background: var(--danger); }
+    .cohort-bar-fill.done { background: var(--primary); }
+
+    .cohort-detail {
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--ink-sub);
+    }
+
+    .cohort-breakdown {
+      margin-top: 6px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: rgba(217, 4, 41, 0.07);
+      color: #8f0019;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .cohort-card.is-done .cohort-breakdown {
+      background: rgba(0, 98, 65, 0.08);
+      color: var(--primary-dark);
+    }
+
+    .cohort-streak-note {
+      margin-top: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #8a5a00;
+    }
+
+    .cohort-foot {
+      margin-top: 10px;
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .pena-filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .pena-chip {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-sub);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .pena-chip.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    .pena-member-list,
+    .pena-record-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .pena-member-card {
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .pena-member-card:active {
+      background: var(--surface-2);
+    }
+
+    .pena-member-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pena-member-name {
+      flex: 1;
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--ink);
+      min-width: 0;
+    }
+
+    .pena-member-count {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--danger);
+      white-space: nowrap;
+    }
+
+    .pena-member-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pena-tier {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .pena-tier.t1 { background: var(--amber-tint); color: #8a5a00; }
+    .pena-tier.t2 { background: #ffedd5; color: #9a3412; }
+    .pena-tier.t3 { background: var(--danger-bg); color: var(--danger); }
+
+    .pena-remain {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-sub);
+    }
+
+    .pena-remain.has-open {
+      color: var(--danger);
+    }
+
+    .pena-record-card {
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      background: var(--surface);
+    }
+
+    .pena-record-card.is-done {
+      opacity: 0.72;
+      background: #f8faf9;
+    }
+
+    .pena-rec-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pena-rec-date {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-sub);
+    }
+
+    .pena-rec-name {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .pena-rec-pts {
+      margin-left: auto;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--danger-bg);
+      color: var(--danger);
+    }
+
+    .pena-rec-reason {
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--ink);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      margin-bottom: 8px;
+    }
+
+    .pena-rec-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pena-rec-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--ink-sub);
+    }
+
+    .pena-status-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .pena-status-badge.open { background: var(--danger-bg); color: var(--danger); }
+    .pena-status-badge.done { background: var(--green-tint); color: var(--primary-dark); }
+
+    .pena-rec-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pena-rec-actions .btn-action {
+      font-size: 12px;
+      padding: 4px 10px;
+    }
+
+    .pena-reason-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .pena-preset-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .pena-preset-btn:active {
+      background: var(--primary-light);
+    }
+
+    .pena-rules-box {
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      padding: 12px 14px;
+    }
+
+    .pena-rules-box summary {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--primary-dark);
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .pena-rules-box summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .pena-rules-box summary::after {
+      content: '▾';
+      font-size: 13px;
+      color: var(--ink-sub);
+    }
+
+    .pena-rules-box[open] summary::after {
+      content: '▴';
+    }
+
+    .pena-rules-body {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--hairline);
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--ink);
+    }
+
+    .pena-rules-body h4 {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--primary-dark);
+      margin: 8px 0 4px;
+    }
+
+    .pena-rules-body h4:first-child {
+      margin-top: 0;
+    }
+
+    .pena-rules-body ul {
+      margin: 0 0 4px 18px;
+    }
+
+    .pena-checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+      cursor: pointer;
+    }
+
+    .pena-checkbox-row input {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--primary);
+    }
+
+    .pena-tier-group { display: flex; flex-direction: column; gap: 8px; }
+    .pena-tier-group + .pena-tier-group { margin-top: 8px; }
+    .pena-tier-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .pena-tier-num { font-size: 12px; font-weight: 700; color: var(--ink-sub); }
+    .pena-member-card.is-done { opacity: 0.72; background: #f8faf9; }
+    .pena-member-items { font-size: 13px; line-height: 1.55; color: var(--ink); overflow-wrap: anywhere; }
+    .pena-item.is-done { color: var(--ink-sub); text-decoration: line-through; }
+    .pena-item-sep { color: var(--ink-sub); }
+
+    .pena-deadline {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .pena-deadline.ok { background: var(--surface-2); color: var(--ink-sub); }
+    .pena-deadline.soon { background: var(--amber-tint); color: #8a5a00; }
+    .pena-deadline.overdue { background: var(--danger-bg); color: var(--danger); }
+
+    .pena-export-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .pena-text-area {
+      width: 100%;
+      box-sizing: border-box;
+      font-size: 13px;
+      line-height: 1.55;
+      font-family: inherit;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      color: var(--ink);
+      resize: vertical;
+    }
+
+    .pena-import-preview {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 42vh;
+      overflow-y: auto;
+      margin-bottom: 4px;
+    }
+    .pena-import-summary { font-size: 13px; font-weight: 800; color: var(--primary-dark); }
+    .pena-import-bulk { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--ink-sub); }
+    .pena-import-row { border: 1px solid var(--hairline); border-radius: var(--radius-md); padding: 8px 10px; background: var(--surface); }
+    .pena-import-row-head { display: flex; align-items: center; gap: 8px; }
+    .pena-import-name { flex: 1; font-size: 14px; font-weight: 800; color: var(--ink); min-width: 0; }
+    .pena-import-row-head select { font-size: 13px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+    .pena-import-row-head select.is-empty { border-color: var(--danger); color: var(--danger); }
+    .pena-import-done { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--ink-sub); white-space: nowrap; }
+    .pena-import-items { margin: 6px 0 0 18px; padding: 0; font-size: 12px; line-height: 1.55; color: var(--ink); }
+    .pena-import-items li.is-dup { color: var(--ink-sub); text-decoration: line-through; }
+    .pena-import-warn { margin-top: 4px; font-size: 11px; font-weight: 700; color: #8a5a00; }
+    .pena-import-errors { border: 1px solid var(--danger-bg); background: #fff7f7; border-radius: var(--radius-md); padding: 8px 10px; font-size: 12px; color: var(--danger); }
 
     /* 練習ノートのカレンダー */
     .practice-cell {
@@ -2965,6 +3545,15 @@
           <span class="portal-name">練習ノート</span>
           <span class="portal-desc">日ごとの練習内容をみんなで共有</span>
         </button>
+        <button class="portal-app portal-app-wide" id="penalty-app-tile" onclick="enterApp('penalty')">
+          <span class="portal-icon pi-red">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+          </span>
+          <span class="portal-app-text">
+            <span class="portal-name">ペナノート</span>
+            <span class="portal-desc">個人ペナ・同期ペナの集計と記録管理（閲覧は全員／記録は幹部・管理者）</span>
+          </span>
+        </button>
       </div>
       <button type="button" class="link-btn" style="color: var(--ink-sub);" onclick="handleLogout()">ログアウト</button>
     </div>
@@ -3029,6 +3618,121 @@
         </div>
         <div id="practice-day-list" class="practice-list"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- ペナノート（機能切り替え画面から開く） -->
+  <div id="penalty-view" class="view-section" style="display:none;">
+    <div class="page">
+      <div class="app-page-head">
+        <button class="btn-back" onclick="showSwitcher()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          機能を選ぶ
+        </button>
+        <div class="penalty-head-actions staff-only" style="display:none;">
+          <button class="penalty-settings-btn" onclick="openPenaltyImport()">テキスト取り込み</button>
+          <button class="penalty-settings-btn" onclick="openPenaltySettings()">ボーダー設定</button>
+        </div>
+      </div>
+
+      <div class="penalty-title-row">
+        <div class="page-title">ペナノート</div>
+        <button class="btn-reschedule-quick staff-only" style="display:none;" onclick="openPenaltyModal()">＋ 記録する</button>
+      </div>
+
+      <!-- 集計期間（四半期：4・7・10・1月開始） -->
+      <div class="dashboard-section">
+        <div class="section-header cal-nav">
+          <button class="icon-btn" onclick="changePenaltyQuarter(-1)" aria-label="前の期間">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <h3 id="penalty-quarter-title">----年度 第-期</h3>
+          <button class="icon-btn" onclick="changePenaltyQuarter(1)" aria-label="次の期間">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+          </button>
+        </div>
+        <div class="penalty-quarter-sub" id="penalty-quarter-range">集計期間: ----/--/-- 〜 ----/--/--</div>
+      </div>
+
+      <!-- 内部タブ切替 -->
+      <div class="penalty-subtabs" role="tablist" aria-label="ペナノート表示切替">
+        <button type="button" class="penalty-subtab active" data-pena-tab="cohort" onclick="switchPenaltyTab('cohort')">同期ペナ</button>
+        <button type="button" class="penalty-subtab" data-pena-tab="member" onclick="switchPenaltyTab('member')">個人ペナ</button>
+        <button type="button" class="penalty-subtab" data-pena-tab="list" onclick="switchPenaltyTab('list')">記録一覧</button>
+      </div>
+
+      <!-- 同期ペナタブ -->
+      <div id="penalty-tab-cohort" class="dashboard-section">
+        <div class="section-header">
+          <h3>学年別・同期ペナ集計</h3>
+          <span class="my-shift-user-tag" id="penalty-cohort-total-tag">合計 0ペナ</span>
+        </div>
+        <div id="penalty-cohort-list" class="cohort-list"></div>
+      </div>
+
+      <!-- 個人ペナタブ -->
+      <div id="penalty-tab-member" class="dashboard-section" style="display:none;">
+        <div class="section-header">
+          <h3>個人ペナ集計</h3>
+          <div class="pena-filter-row" style="margin-bottom:0;">
+            <button type="button" class="pena-chip active" data-pena-scope="quarter" onclick="setPenaltyScope('quarter')">この期</button>
+            <button type="button" class="pena-chip" data-pena-scope="all" onclick="setPenaltyScope('all')">全期間</button>
+          </div>
+        </div>
+        <div class="pena-export-row">
+          <span class="form-hint">ペナを受けた日から2週間以内に実施・提出</span>
+          <button type="button" class="pena-chip" onclick="openPenaltyExport()">テキストで書き出す</button>
+        </div>
+        <div id="penalty-member-list" class="pena-member-list"></div>
+      </div>
+
+      <!-- 記録一覧タブ -->
+      <div id="penalty-tab-list" class="dashboard-section" style="display:none;">
+        <div class="section-header">
+          <h3>記録一覧</h3>
+          <div class="pena-filter-row" style="margin-bottom:0;">
+            <button type="button" class="pena-chip active" data-pena-scope="quarter" onclick="setPenaltyScope('quarter')">この期</button>
+            <button type="button" class="pena-chip" data-pena-scope="all" onclick="setPenaltyScope('all')">全期間</button>
+          </div>
+        </div>
+        <div class="pena-filter-row" id="penalty-status-filters">
+          <button type="button" class="pena-chip active" data-pena-status="all" onclick="setPenaltyStatusFilter('all')">すべて</button>
+          <button type="button" class="pena-chip" data-pena-status="open" onclick="setPenaltyStatusFilter('open')">未消化</button>
+          <button type="button" class="pena-chip" data-pena-status="done" onclick="setPenaltyStatusFilter('done')">消化済</button>
+        </div>
+        <div class="pena-filter-row" id="penalty-grade-filters">
+          <button type="button" class="pena-chip active" data-pena-grade="all" onclick="setPenaltyGradeFilter('all')">全学年</button>
+          <button type="button" class="pena-chip" data-pena-grade="1" onclick="setPenaltyGradeFilter('1')">1年</button>
+          <button type="button" class="pena-chip" data-pena-grade="2" onclick="setPenaltyGradeFilter('2')">2年</button>
+          <button type="button" class="pena-chip" data-pena-grade="3" onclick="setPenaltyGradeFilter('3')">3年</button>
+        </div>
+        <div id="penalty-member-filter-bar" style="display:none; margin-bottom:10px;">
+          <button type="button" class="pena-chip active" onclick="clearPenaltyMemberFilter()" id="penalty-member-filter-chip"></button>
+        </div>
+        <div id="penalty-record-list" class="pena-record-list"></div>
+      </div>
+
+      <!-- 制度ルール説明 -->
+      <details class="pena-rules-box">
+        <summary>ペナルティ制度のルール</summary>
+        <div class="pena-rules-body">
+          <h4>① 個人ペナ</h4>
+          <ul>
+            <li>ペナルティーを受けた場合、その日から2週間以内にペナルティーの量に応じた反省文、ランニング等を実行し、各主将に提出すること</li>
+            <li>ペナは受けた日から6か月たつと自動で消えます（個人ペナ・同期ペナの集計からも外れます）</li>
+            <li>1ペナ：厳重注意＋反省文</li>
+            <li>2ペナ：7kmラン</li>
+            <li>3ペナ以降：14kmラン</li>
+          </ul>
+          <h4>② 同期ペナ</h4>
+          <ul>
+            <li>集計期間：4月・7月・10月・1月開始の3か月ごと</li>
+            <li id="penalty-rules-borders">ボーダーライン：1年生 5ペナ／2年生 4ペナ／3年生 5ペナ（学年人数 × 1/4 基準）</li>
+            <li>ラン距離：ボーダーライン到達で7km、1ペナ超過ごとに＋2km</li>
+            <li>2回連続でボーダーライン到達・超過した場合は、さらに＋2km上乗せ（例：2年生が6月に4ペナ→7km、9月に5ペナ→7+2+2=11km）</li>
+          </ul>
+        </div>
+      </details>
     </div>
   </div>
 
@@ -3465,6 +4169,122 @@
     </div>
   </div>
 
+  <!-- ペナノート：記録の追加・編集（admin / 幹部） -->
+  <div class="modal" id="penalty-modal">
+    <div class="modal-content">
+      <div class="modal-title" id="penalty-modal-title">ペナを記録</div>
+      <div class="form-group">
+        <label for="pena-name">対象メンバー名</label>
+        <input type="text" id="pena-name" list="penalty-member-options" maxlength="30" placeholder="例：石川太郎" autocomplete="off" oninput="onPenaltyNameInput(this.value)">
+        <datalist id="penalty-member-options"></datalist>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="pena-grade">学年</label>
+          <select id="pena-grade">
+            <option value="1">1年生</option>
+            <option value="2">2年生</option>
+            <option value="3">3年生</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="pena-count">ペナ数</label>
+          <input type="number" id="pena-count" min="1" max="20" step="1" value="1" inputmode="numeric">
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="pena-date">発生日</label>
+        <input type="date" id="pena-date">
+      </div>
+      <div class="form-group">
+        <label for="pena-reason">理由・内容</label>
+        <div class="pena-reason-presets">
+          <button type="button" class="pena-preset-btn" onclick="setPenaltyReasonPreset('遅刻')">遅刻</button>
+          <button type="button" class="pena-preset-btn" onclick="setPenaltyReasonPreset('無断欠席')">無断欠席</button>
+          <button type="button" class="pena-preset-btn" onclick="setPenaltyReasonPreset('提出忘れ')">提出忘れ</button>
+          <button type="button" class="pena-preset-btn" onclick="setPenaltyReasonPreset('忘れ物・服装')">忘れ物・服装</button>
+        </div>
+        <textarea id="pena-reason" rows="2" maxlength="200" placeholder="ペナルティの理由・内容を入力"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="pena-checkbox-row">
+          <input type="checkbox" id="pena-done">
+          <span>消化済にする（個人ペナ対応完了）</span>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-action btn-cancel" id="pena-delete-btn" style="margin-right:auto; display:none;" onclick="deletePenalty()">削除</button>
+        <button class="btn-action" style="border-color: var(--border); color: var(--text-sub);" onclick="closeModal('penalty-modal')">キャンセル</button>
+        <button class="btn-main" style="padding: 8px 16px; flex: initial;" onclick="savePenalty()">保存する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ペナノート：従来の書き方でテキスト書き出し -->
+  <div class="modal" id="penalty-export-modal">
+    <div class="modal-content">
+      <div class="modal-title">テキストで書き出す</div>
+      <div class="form-hint" id="pena-export-scope" style="margin-bottom:8px;"></div>
+      <div class="form-group">
+        <label class="pena-checkbox-row">
+          <input type="checkbox" id="pena-export-only-open" checked onchange="refreshPenaltyExport()">
+          <span>未消化のペナがある人だけ</span>
+        </label>
+      </div>
+      <textarea id="pena-export-text" class="pena-text-area" rows="14" readonly></textarea>
+      <div class="modal-actions">
+        <button class="btn-action" style="border-color: var(--border); color: var(--text-sub);" onclick="closeModal('penalty-export-modal')">閉じる</button>
+        <button class="btn-main" id="pena-export-copy-btn" style="padding: 8px 16px; flex: initial;" onclick="copyPenaltyExport()">コピーする</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ペナノート：従来の書き方のテキストを取り込む（admin / 幹部） -->
+  <div class="modal" id="penalty-import-modal">
+    <div class="modal-content">
+      <div class="modal-title">テキストから取り込む</div>
+      <div class="form-hint" style="margin-bottom:10px;">今までの書き方（「1ペナ 反省文」の見出しと「名前 理由日付」の行）をそのまま貼り付けてください。理由＋日付1つにつき1ペナとして登録します。</div>
+      <div class="form-group">
+        <label for="pena-import-fy">年度（4〜12月はこの年、1〜3月は翌年として登録）</label>
+        <input type="number" id="pena-import-fy" min="2000" max="2100" step="1" inputmode="numeric">
+      </div>
+      <div class="form-group">
+        <label for="pena-import-text">貼り付け</label>
+        <textarea id="pena-import-text" class="pena-text-area" rows="8" placeholder="1ペナ  反省文&#10;小秋元 ショートコース遅刻7/11&#10;&#10;2ペナ 7キロラン&#10;石川 オークラ当日振替9/11  オークラ当日振替11/9"></textarea>
+      </div>
+      <button type="button" class="btn-action" style="width:100%; margin-bottom:10px;" onclick="parsePenaltyImport()">読み取って確認する</button>
+      <div id="pena-import-preview" class="pena-import-preview" style="display:none;"></div>
+      <div class="modal-actions">
+        <button class="btn-action" style="border-color: var(--border); color: var(--text-sub);" onclick="closeModal('penalty-import-modal')">キャンセル</button>
+        <button class="btn-main" id="pena-import-save-btn" style="padding: 8px 16px; flex: initial;" onclick="savePenaltyImport()" disabled>取り込む</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ペナノート：学年ボーダーライン設定（admin / 幹部） -->
+  <div class="modal" id="penalty-settings-modal">
+    <div class="modal-content">
+      <div class="modal-title">同期ペナ ボーダーライン設定</div>
+      <div class="form-hint" style="margin-bottom:12px;">各学年の人数 × 1/4 を基準に設定してください（変更は全期間の表示に即時反映されます）。</div>
+      <div class="form-group">
+        <label for="pena-border-1">1年生（ペナ）</label>
+        <input type="number" id="pena-border-1" min="1" max="50" step="1" inputmode="numeric">
+      </div>
+      <div class="form-group">
+        <label for="pena-border-2">2年生（ペナ）</label>
+        <input type="number" id="pena-border-2" min="1" max="50" step="1" inputmode="numeric">
+      </div>
+      <div class="form-group">
+        <label for="pena-border-3">3年生（ペナ）</label>
+        <input type="number" id="pena-border-3" min="1" max="50" step="1" inputmode="numeric">
+      </div>
+      <div class="modal-actions">
+        <button class="btn-action" style="border-color: var(--border); color: var(--text-sub);" onclick="closeModal('penalty-settings-modal')">キャンセル</button>
+        <button class="btn-main" style="padding: 8px 16px; flex: initial;" onclick="savePenaltySettings()">保存する</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal" id="data-modal">
     <div class="modal-content">
       <div class="modal-title">データ管理・バックアップ</div>
@@ -3492,7 +4312,7 @@
     </div>
   </div>
 
-  <script type="module" src="app.js?v=35"></script>
+  <script type="module" src="app.js?v=36"></script>
 </body>
 
 </html>

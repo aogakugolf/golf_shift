@@ -292,5 +292,29 @@ service cloud.firestore {
       allow read, delete: if isStaff();
       allow update: if false;
     }
+
+    // ペナノート: 閲覧はログイン済み全員。作成・編集・削除は admin / 幹部のみ。
+    // 学年ボーダーライン設定や同期ペナ実施済フラグは config/penalty を使用（config のルールで staff のみ書込可）
+    function validPenalty() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name', 'grade', 'date', 'count', 'reason', 'done', 'doneAt', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 30
+        && d.grade is int && d.grade in [1, 2, 3]
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.count is int && d.count >= 1 && d.count <= 20
+        && d.reason is string && d.reason.size() > 0 && d.reason.size() <= 200
+        && d.done is bool
+        && (d.doneAt == null || d.doneAt is int)
+        && d.createdAt is int
+        && d.updatedAt is int
+        && d.createdBy is string && d.createdBy.size() <= 30
+        && d.updatedBy is string && d.updatedBy.size() <= 30;
+    }
+
+    match /penalties/{id} {
+      allow read: if signedIn();
+      allow create, update: if isStaff() && validPenalty();
+      allow delete: if isStaff();
+    }
   }
 }

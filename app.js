@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, deleteUser, sendPasswordResetEmail, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, writeBatch, query, where, limit, orderBy, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, limit, orderBy, arrayUnion, arrayRemove, increment } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig, LOGIN_EMAIL_DOMAIN } from './firebase-config.js';
 
 const app = initializeApp(firebaseConfig);
@@ -62,8 +62,8 @@ function sanitizeMaster(m) {
 
 /* ============ 状態 ============ */
 const TAB_VIEWS = { home: 'dashboard-view', calendar: 'calendar-view', history: 'history-view', menu: 'menu-view' };
-const APP_TITLES = { shift: 'オークラ振替連絡', practice: '練習ノート' };
-let appMode = null; // 'switcher'（機能切り替え画面）/ 'shift'（振替連絡）/ 'practice'（練習ノート）
+const APP_TITLES = { shift: 'オークラ振替連絡', practice: '練習ノート', penalty: 'ペナノート' };
+let appMode = null; // 'switcher'（機能切り替え画面）/ 'shift'（振替連絡）/ 'practice'（練習ノート）/ 'penalty'（ペナノート）
 let currentTab = 'home'; // 下部タブで表示中の画面
 let closedDays = {}; // 練習なし（休業）の日 'YYYY-MM-DD' -> 理由（config/closed）
 let masterConfig = clone(defaultMaster);
@@ -386,6 +386,7 @@ async function applyAuthUser(user) {
     currentMemberName = '';
     stopListeners();
     stopPracticeListeners();
+    stopPenaltyListeners();
     pendingRequests = [];
     updateRoleUI();
     appMode = null; currentTab = 'home'; // 次にログインしたときは機能切り替え画面から
@@ -1095,7 +1096,7 @@ function onCalendarDateClick(dateStr) {
    ログイン直後は機能切り替え画面。振替連絡を選ぶと下部タブ付きの画面、練習ノートを選ぶと練習ノート専用の画面になる */
 
 function hideAllViews() {
-  [...Object.values(TAB_VIEWS), 'switcher-view', 'practice-view', 'shift-detail-view'].forEach(id => {
+  [...Object.values(TAB_VIEWS), 'switcher-view', 'practice-view', 'penalty-view', 'shift-detail-view'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
@@ -1108,10 +1109,11 @@ function updateAppChrome() {
   const tabBar = document.getElementById('tab-bar');
   if (tabBar) tabBar.style.display = signedIn && appMode === 'shift' ? '' : 'none';
   const switchBtn = document.getElementById('app-switch-btn');
-  if (switchBtn) switchBtn.style.display = signedIn && (appMode === 'shift' || appMode === 'practice') ? '' : 'none';
+  if (switchBtn) switchBtn.style.display = signedIn && (appMode === 'shift' || appMode === 'practice' || appMode === 'penalty') ? '' : 'none';
   const title = document.getElementById('app-bar-title');
   if (title) title.textContent = APP_TITLES[appMode] || APP_TITLES.shift;
   document.body.classList.toggle('mode-practice', appMode === 'practice');
+  document.body.classList.toggle('mode-penalty', appMode === 'penalty');
   document.body.classList.toggle('mode-switcher', appMode === 'switcher');
 }
 
@@ -1119,6 +1121,7 @@ function updateAppChrome() {
 function showSwitcher() {
   appMode = 'switcher';
   if (practiceUnsub) { practiceUnsub(); practiceUnsub = null; }
+  stopPenaltyListeners();
   hideAllViews();
   const hello = document.getElementById('switcher-hello-name');
   if (hello) hello.textContent = currentMemberName ? `${currentMemberName}さん、こんにちは` : 'ようこそ';
@@ -1149,6 +1152,16 @@ function enterApp(mode) {
     updateAppChrome();
     window.scrollTo(0, 0);
     startPracticeListener();
+    return;
+  }
+  if (mode === 'penalty') {
+    appMode = 'penalty';
+    hideAllViews();
+    const el = document.getElementById('penalty-view');
+    if (el) el.style.display = '';
+    updateAppChrome();
+    window.scrollTo(0, 0);
+    startPenaltyListeners();
     return;
   }
   appMode = 'shift';
@@ -3209,7 +3222,998 @@ function resetAllData() {
   }
 }
 
+/* ============ ペナノート（個人ペナ・同期ペナの管理） ============
+   penalties/{自動ID} = ペナルティ記録（全員が閲覧、作成・編集・削除は admin / 幹部のみ）
+   config/penalty = 学年ボーダーライン設定 & 同期ペナ実施済状態
+   ① 個人ペナ: 1ペナ=厳重注意＋反省文 / 2ペナ=7kmラン / 3ペナ以降=14kmラン
+   ② 同期ペナ: 4・7・10・1月開始の3か月集計。到達7km、超過+2km/ペナ、2回連続到達で+2km上乗せ */
+const DEFAULT_PENALTY_BORDERS = { '1': 5, '2': 4, '3': 5 };
+const PENALTY_GRADES = [1, 2, 3];
+const QUARTER_MONTH_RANGES = {
+  1: { label: '4〜6月', start: '04-01', end: '06-30', yearOffset: 0 },
+  2: { label: '7〜9月', start: '07-01', end: '09-30', yearOffset: 0 },
+  3: { label: '10〜12月', start: '10-01', end: '12-31', yearOffset: 0 },
+  4: { label: '1〜3月', start: '01-01', end: '03-31', yearOffset: 1 }
+};
+
+function getPenaltyQuarterFromDate(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  if (!m) return getPenaltyQuarterFromDate(formatDate(new Date()));
+  const year = parseInt(m[1], 10);
+  const month = parseInt(m[2], 10);
+  if (month >= 4 && month <= 6) return { fy: year, q: 1 };
+  if (month >= 7 && month <= 9) return { fy: year, q: 2 };
+  if (month >= 10 && month <= 12) return { fy: year, q: 3 };
+  return { fy: year - 1, q: 4 };
+}
+
+function quarterKeyOf(fy, q) {
+  return `${fy}Q${q}`;
+}
+
+function prevQuarter(fy, q) {
+  return q === 1 ? { fy: fy - 1, q: 4 } : { fy, q: q - 1 };
+}
+
+function nextQuarter(fy, q) {
+  return q === 4 ? { fy: fy + 1, q: 1 } : { fy, q: q + 1 };
+}
+
+function quarterMeta(fy, q) {
+  const info = QUARTER_MONTH_RANGES[q];
+  const calYear = fy + info.yearOffset;
+  return {
+    fy,
+    q,
+    key: quarterKeyOf(fy, q),
+    title: `${fy}年度 第${q}期（${info.label}）`,
+    start: `${calYear}-${info.start}`,
+    end: `${calYear}-${info.end}`,
+    rangeLabel: `${calYear}/${info.start.replace('-', '/')} 〜 ${calYear}/${info.end.replace('-', '/')}`
+  };
+}
+
+let penaltyQuarter = getPenaltyQuarterFromDate(formatDate(new Date()));
+let penaltyTab = 'cohort';          // 'cohort' | 'member' | 'list'
+let penaltyScope = 'quarter';       // 'quarter' | 'all'
+let penaltyStatusFilter = 'all';    // 'all' | 'open' | 'done'
+let penaltyGradeFilter = 'all';     // 'all' | '1' | '2' | '3'
+let penaltyMemberFilter = '';       // メンバー名で絞り込み
+let penaltyRecords = [];            // 全記録（日付降順）
+let penaltyBorders = { ...DEFAULT_PENALTY_BORDERS };
+let penaltyCohortDone = {};         // `${fy}Q${q}_${grade}` -> true
+let penaltyUnsub = null;
+let penaltyConfigUnsub = null;
+let editingPenaltyId = '';
+
+function sanitizePenaltyBorders(raw) {
+  const out = { ...DEFAULT_PENALTY_BORDERS };
+  if (raw && typeof raw === 'object') {
+    PENALTY_GRADES.forEach(g => {
+      const n = Number(raw[String(g)]);
+      if (Number.isInteger(n) && n >= 1 && n <= 50) out[String(g)] = n;
+    });
+  }
+  return out;
+}
+
+function startPenaltyListeners() {
+  stopPenaltyListeners();
+  if (!auth.currentUser) return;
+  penaltyUnsub = onSnapshot(
+    query(collection(db, 'penalties'), orderBy('date', 'desc'), limit(500)),
+    snap => {
+      // 6か月たったペナは表示・集計から外す（admin / 幹部が開いたときにデータからも削除）
+      penaltyRecords = snap.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .filter(r => !isPenaltyExpired(r.date))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+      renderPenalty();
+      purgeExpiredPenalties();
+    },
+    e => {
+      console.warn('Penalty listen failed:', e);
+      renderPenalty();
+    }
+  );
+  penaltyConfigUnsub = onSnapshot(
+    doc(db, 'config', 'penalty'),
+    snap => {
+      const data = snap.exists() ? snap.data() : {};
+      penaltyBorders = sanitizePenaltyBorders(data.borders);
+      penaltyCohortDone = data.cohortDone && typeof data.cohortDone === 'object' ? { ...data.cohortDone } : {};
+      renderPenalty();
+    },
+    e => {
+      console.warn('Penalty config listen failed:', e);
+      renderPenalty();
+    }
+  );
+  renderPenalty();
+}
+
+// ペナの有効期間：受けた日から6か月（例：7/11 のペナは 1/11 に消える。月末は 8/31 → 2/28 のように丸める）
+const PENALTY_EXPIRE_MONTHS = 6;
+
+function addMonthsClamped(dateStr, n) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  if (!m) return '';
+  const y = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10) - 1 + n;
+  const day = parseInt(m[3], 10);
+  const lastDay = new Date(y, mo + 1, 0).getDate();
+  return formatDate(new Date(y, mo, Math.min(day, lastDay)));
+}
+
+function penaltyExpiryOf(dateStr) {
+  return addMonthsClamped(dateStr, PENALTY_EXPIRE_MONTHS);
+}
+
+function isPenaltyExpired(dateStr, today = formatDate(new Date())) {
+  const exp = penaltyExpiryOf(dateStr);
+  return !!exp && exp <= today;
+}
+
+// 期限切れ（6か月経過）の記録を Firestore から削除する。削除できるのは admin / 幹部のみなので、その人が開いたときに実行
+let penaltyPurgeRunning = false;
+let penaltyPurgedOn = '';
+async function purgeExpiredPenalties() {
+  const today = formatDate(new Date());
+  if (!isStaffRole() || penaltyPurgeRunning || penaltyPurgedOn === today) return;
+  penaltyPurgeRunning = true;
+  try {
+    // 6か月より前の日付だけを取得し、月末の丸めを含めて最終判定する
+    const snap = await getDocs(query(collection(db, 'penalties'), where('date', '<=', addMonthsClamped(today, -PENALTY_EXPIRE_MONTHS))));
+    const expired = snap.docs.filter(d => isPenaltyExpired(d.data().date, today));
+    for (let i = 0; i < expired.length; i += 400) {
+      const batch = writeBatch(db);
+      expired.slice(i, i + 400).forEach(d => batch.delete(d.ref));
+      await batch.commit();
+    }
+    penaltyPurgedOn = today;
+  } catch (e) {
+    console.warn('Expired penalty purge failed:', e);
+  } finally {
+    penaltyPurgeRunning = false;
+  }
+}
+
+function stopPenaltyListeners() {
+  if (penaltyUnsub) { penaltyUnsub(); penaltyUnsub = null; }
+  if (penaltyConfigUnsub) { penaltyConfigUnsub(); penaltyConfigUnsub = null; }
+}
+
+function changePenaltyQuarter(delta) {
+  penaltyQuarter = delta < 0
+    ? prevQuarter(penaltyQuarter.fy, penaltyQuarter.q)
+    : nextQuarter(penaltyQuarter.fy, penaltyQuarter.q);
+  renderPenalty();
+}
+
+function switchPenaltyTab(tab) {
+  penaltyTab = ['cohort', 'member', 'list'].includes(tab) ? tab : 'cohort';
+  renderPenalty();
+}
+
+function setPenaltyScope(scope) {
+  penaltyScope = scope === 'all' ? 'all' : 'quarter';
+  renderPenalty();
+}
+
+function setPenaltyStatusFilter(status) {
+  penaltyStatusFilter = ['all', 'open', 'done'].includes(status) ? status : 'all';
+  renderPenalty();
+}
+
+function setPenaltyGradeFilter(grade) {
+  penaltyGradeFilter = ['all', '1', '2', '3'].includes(grade) ? grade : 'all';
+  renderPenalty();
+}
+
+function clearPenaltyMemberFilter() {
+  penaltyMemberFilter = '';
+  renderPenalty();
+}
+
+function filterPenaltyByMember(name) {
+  penaltyMemberFilter = normName(name);
+  penaltyTab = 'list';
+  renderPenalty();
+}
+
+// 個人ペナの段階（従来の書き方「1ペナ 反省文 / 2ペナ 7キロラン / 3ペナ 14キロ」に合わせる）
+function individualPenaltyTier(total) {
+  if (total >= 3) return { level: 3, label: '14kmラン', heading: '3ペナ以上　14キロラン', exportHeading: '3ペナ 14キロ', cls: 't3' };
+  if (total === 2) return { level: 2, label: '7kmラン', heading: '2ペナ　7キロラン', exportHeading: '2ペナ 7キロラン', cls: 't2' };
+  return { level: 1, label: '反省文', heading: '1ペナ　厳重注意＋反省文', exportHeading: '1ペナ 反省文', cls: 't1' };
+}
+
+// 実施期限：ペナルティを受けた日から2週間以内
+const PENALTY_DEADLINE_DAYS = 14;
+
+function penaltyDeadlineOf(dateStr) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? addDays(dateStr, PENALTY_DEADLINE_DAYS) : '';
+}
+
+function penaltyShortDate(dateStr) {
+  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  return m ? `${parseInt(m[1], 10)}/${parseInt(m[2], 10)}` : '';
+}
+
+// 期限の表示（未消化のときだけ使う）: { text, cls } cls = 'overdue' | 'soon' | 'ok'
+function penaltyDeadlineInfo(dateStr) {
+  const deadline = penaltyDeadlineOf(dateStr);
+  if (!deadline) return null;
+  const today = formatDate(new Date());
+  const diff = Math.round((new Date(deadline.replace(/-/g, '/')) - new Date(today.replace(/-/g, '/'))) / 86400000);
+  const md = penaltyShortDate(deadline);
+  if (diff < 0) return { text: `期限切れ（${md}まで）`, cls: 'overdue' };
+  if (diff === 0) return { text: `期限 今日（${md}）`, cls: 'soon' };
+  return { text: `期限 ${md}（あと${diff}日）`, cls: diff <= 3 ? 'soon' : 'ok' };
+}
+
+// 個人ごとの集計（従来の一覧と同じく、名前ごとに理由と日付を並べる）
+function buildPenaltyMemberSummaries(records) {
+  const byName = new Map();
+  records.forEach(r => {
+    const key = normName(r.name);
+    if (!key) return;
+    const cnt = Number.isInteger(r.count) ? r.count : 1;
+    if (!byName.has(key)) {
+      byName.set(key, { name: key, grade: Number(r.grade) || 1, total: 0, openCount: 0, items: [], latestOpenDate: '' });
+    }
+    const entry = byName.get(key);
+    entry.total += cnt;
+    entry.items.push(r);
+    if (!r.done) {
+      entry.openCount += cnt;
+      if ((r.date || '') > entry.latestOpenDate) entry.latestOpenDate = r.date || '';
+    }
+  });
+  return [...byName.values()].map(m => {
+    m.items.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
+    m.tier = individualPenaltyTier(m.total);
+    return m;
+  });
+}
+
+function penaltyItemText(r) {
+  const cnt = Number.isInteger(r.count) ? r.count : 1;
+  return `${r.reason || ''}${penaltyShortDate(r.date)}${cnt > 1 ? `（${cnt}ペナ）` : ''}`;
+}
+
+function cohortTotalFor(grade, fy, q) {
+  const key = quarterKeyOf(fy, q);
+  return penaltyRecords.reduce((sum, r) => {
+    if (Number(r.grade) !== grade) return sum;
+    const rq = getPenaltyQuarterFromDate(r.date);
+    if (quarterKeyOf(rq.fy, rq.q) !== key) return sum;
+    return sum + (Number.isInteger(r.count) ? r.count : 1);
+  }, 0);
+}
+
+// 同期ペナの計算（ボーダー到達: 7km、超過1ペナごとに+2km、2回連続到達でさらに+2km上乗せ）
+function calcCohortStatus(grade, fy, q) {
+  const border = penaltyBorders[String(grade)] || DEFAULT_PENALTY_BORDERS[String(grade)];
+  const total = cohortTotalFor(grade, fy, q);
+  const pq = prevQuarter(fy, q);
+  const prevTotal = cohortTotalFor(grade, pq.fy, pq.q);
+  const reached = total >= border;
+  const prevReached = prevTotal >= border;
+  const key = quarterKeyOf(fy, q);
+  const done = !!penaltyCohortDone[`${key}_${grade}`];
+
+  if (!reached) {
+    return {
+      grade, border, total, prevTotal, reached: false, prevReached, done: false,
+      overCount: 0, extraKm: 0, streakKm: 0, totalKm: 0, remain: border - total
+    };
+  }
+  const overCount = total - border;
+  const extraKm = overCount * 2;
+  const streakKm = prevReached ? 2 : 0;
+  return {
+    grade, border, total, prevTotal, reached: true, prevReached, done,
+    overCount, extraKm, streakKm, totalKm: 7 + extraKm + streakKm, remain: 0
+  };
+}
+
+function renderPenalty() {
+  const titleEl = document.getElementById('penalty-quarter-title');
+  const rangeEl = document.getElementById('penalty-quarter-range');
+  if (!titleEl || !rangeEl) return;
+
+  const meta = quarterMeta(penaltyQuarter.fy, penaltyQuarter.q);
+  titleEl.textContent = meta.title;
+  rangeEl.textContent = `集計期間: ${meta.rangeLabel}`;
+
+  // ルール説明のボーダーライン表示を最新設定と同期
+  const rulesBorders = document.getElementById('penalty-rules-borders');
+  if (rulesBorders) {
+    rulesBorders.textContent = `ボーダーライン：1年生 ${penaltyBorders['1']}ペナ／2年生 ${penaltyBorders['2']}ペナ／3年生 ${penaltyBorders['3']}ペナ（学年人数 × 1/4 基準）`;
+  }
+
+  // タブ・フィルタのアクティブ状態
+  document.querySelectorAll('.penalty-subtab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.penaTab === penaltyTab);
+  });
+  document.getElementById('penalty-tab-cohort').style.display = penaltyTab === 'cohort' ? '' : 'none';
+  document.getElementById('penalty-tab-member').style.display = penaltyTab === 'member' ? '' : 'none';
+  document.getElementById('penalty-tab-list').style.display = penaltyTab === 'list' ? '' : 'none';
+
+  document.querySelectorAll('[data-pena-scope]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.penaScope === penaltyScope);
+  });
+  document.querySelectorAll('[data-pena-status]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.penaStatus === penaltyStatusFilter);
+  });
+  document.querySelectorAll('[data-pena-grade]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.penaGrade === penaltyGradeFilter);
+  });
+
+  renderPenaltyCohort(meta);
+  renderPenaltyMembers(meta);
+  renderPenaltyList(meta);
+}
+
+function renderPenaltyCohort(meta) {
+  const listEl = document.getElementById('penalty-cohort-list');
+  const totalTag = document.getElementById('penalty-cohort-total-tag');
+  if (!listEl) return;
+  const staff = isStaffRole();
+  const statuses = PENALTY_GRADES.map(g => calcCohortStatus(g, meta.fy, meta.q));
+  const sumAll = statuses.reduce((s, x) => s + x.total, 0);
+  if (totalTag) totalTag.textContent = `合計 ${sumAll}ペナ`;
+
+  listEl.innerHTML = statuses.map(s => {
+    const pct = Math.min(100, Math.round((s.total / Math.max(1, s.border)) * 100));
+    const isNear = !s.reached && s.remain === 1;
+    const state = s.reached ? (s.done ? 'done' : 'danger') : (isNear ? 'warn' : 'safe');
+    const cardCls = s.reached ? (s.done ? ' is-done' : ' is-danger') : (isNear ? ' is-warn' : '');
+    const badgeText = s.reached
+      ? (s.done ? `実施済（${s.totalKm}km）` : `${s.totalKm}kmラン`)
+      : `クリア（あと${s.remain}）`;
+
+    let breakdownHtml = '';
+    if (s.reached) {
+      const parts = ['基本7km'];
+      if (s.extraKm > 0) parts.push(`超過${s.extraKm}km（＋${s.overCount}ペナ）`);
+      if (s.streakKm > 0) parts.push(`連続超過${s.streakKm}km`);
+      breakdownHtml = `<div class="cohort-breakdown">${parts.join(' ＋ ')} ＝ <strong>${s.totalKm}kmラン</strong></div>`;
+    }
+
+    let streakNote = '';
+    if (s.prevReached && !s.reached) {
+      streakNote = `<div class="cohort-streak-note">前期ボーダー到達（${s.prevTotal}/${s.border}ペナ）→ 今期到達すると連続＋2km上乗せ</div>`;
+    } else if (s.prevReached && s.reached) {
+      streakNote = `<div class="cohort-streak-note">2期連続ボーダー到達（前期 ${s.prevTotal}/${s.border}ペナ）のため＋2km上乗せ中</div>`;
+    }
+
+    const doneBtn = staff && s.reached
+      ? `<div class="cohort-foot"><button type="button" class="btn-action" data-cohort-toggle="${s.grade}">${s.done ? '未実施に戻す' : 'ラン実施済にする'}</button></div>`
+      : '';
+
+    return `
+      <div class="cohort-card${cardCls}">
+        <div class="cohort-top">
+          <div class="cohort-grade-wrap">
+            <span class="grade-pill grade-${s.grade}">${s.grade}年生</span>
+            <span class="cohort-count">${s.total} <small>/ ${s.border} ペナ</small></span>
+          </div>
+          <span class="cohort-badge ${state}">${badgeText}</span>
+        </div>
+        <div class="cohort-bar"><div class="cohort-bar-fill ${state}" style="width:${pct}%"></div></div>
+        <div class="cohort-detail">${s.reached ? 'ボーダーライン到達／超過' : `ボーダーラインまであと${s.remain}ペナ`}（前期：${s.prevTotal}/${s.border}ペナ）</div>
+        ${breakdownHtml}
+        ${streakNote}
+        ${doneBtn}
+      </div>`;
+  }).join('');
+}
+
+function getScopedPenaltyRecords(meta) {
+  if (penaltyScope === 'all') return penaltyRecords;
+  return penaltyRecords.filter(r => {
+    const rq = getPenaltyQuarterFromDate(r.date);
+    return quarterKeyOf(rq.fy, rq.q) === meta.key;
+  });
+}
+
+function renderPenaltyMembers(meta) {
+  const listEl = document.getElementById('penalty-member-list');
+  if (!listEl) return;
+  const scoped = getScopedPenaltyRecords(meta);
+  if (!scoped.length) {
+    listEl.innerHTML = `<div class="empty-state">${penaltyScope === 'all' ? 'ペナルティの記録はまだありません。' : 'この期間のペナルティ記録はありません。'}</div>`;
+    return;
+  }
+
+  // 「1ペナ 反省文」「2ペナ 7キロラン」「3ペナ 14キロ」の段階ごとにまとめる
+  const members = buildPenaltyMemberSummaries(scoped);
+  const groups = [1, 2, 3].map(level => ({
+    level,
+    members: members
+      .filter(m => m.tier.level === level)
+      .sort((a, b) => b.total - a.total || a.grade - b.grade || a.name.localeCompare(b.name, 'ja'))
+  })).filter(g => g.members.length);
+
+  listEl.innerHTML = groups.map(g => {
+    const tier = individualPenaltyTier(g.level);
+    const cards = g.members.map(m => {
+      const itemsHtml = m.items.map(r =>
+        `<span class="pena-item${r.done ? ' is-done' : ''}">${esc(penaltyItemText(r))}</span>`
+      ).join('<span class="pena-item-sep">、</span>');
+      const dl = m.openCount > 0 ? penaltyDeadlineInfo(m.latestOpenDate) : null;
+      const statusHtml = m.openCount > 0
+        ? `<span class="pena-deadline ${dl ? dl.cls : 'ok'}">${dl ? esc(dl.text) : `未消化 ${m.openCount}ペナ`}</span>`
+        : '<span class="pena-remain">すべて消化済</span>';
+      return `
+        <div class="pena-member-card${m.openCount > 0 ? '' : ' is-done'}" data-pena-member="${esc(m.name)}">
+          <div class="pena-member-top">
+            <span class="grade-pill grade-${m.grade}">${m.grade}年</span>
+            <span class="pena-member-name">${esc(m.name)}</span>
+            <span class="pena-member-count">${m.total}ペナ</span>
+          </div>
+          <div class="pena-member-items">${itemsHtml}</div>
+          <div class="pena-member-bottom">
+            ${statusHtml}
+            ${m.openCount > 0 && m.openCount < m.total ? `<span class="pena-remain has-open">未消化 ${m.openCount}ペナ</span>` : ''}
+          </div>
+        </div>`;
+    }).join('');
+    return `
+      <div class="pena-tier-group">
+        <div class="pena-tier-head">
+          <span class="pena-tier ${tier.cls}">${esc(tier.heading)}</span>
+          <span class="pena-tier-num">${g.members.length}人</span>
+        </div>
+        ${cards}
+      </div>`;
+  }).join('');
+}
+
+function renderPenaltyList(meta) {
+  const listEl = document.getElementById('penalty-record-list');
+  if (!listEl) return;
+  const memberBar = document.getElementById('penalty-member-filter-bar');
+  const memberChip = document.getElementById('penalty-member-filter-chip');
+  if (memberBar && memberChip) {
+    if (penaltyMemberFilter) {
+      memberBar.style.display = '';
+      memberChip.textContent = `${penaltyMemberFilter} ×`;
+    } else {
+      memberBar.style.display = 'none';
+    }
+  }
+
+  let rows = getScopedPenaltyRecords(meta);
+  if (penaltyStatusFilter === 'open') rows = rows.filter(r => !r.done);
+  if (penaltyStatusFilter === 'done') rows = rows.filter(r => !!r.done);
+  if (penaltyGradeFilter !== 'all') rows = rows.filter(r => String(r.grade) === penaltyGradeFilter);
+  if (penaltyMemberFilter) rows = rows.filter(r => normName(r.name) === penaltyMemberFilter);
+
+  if (!rows.length) {
+    listEl.innerHTML = '<div class="empty-state">該当する記録がありません。</div>';
+    return;
+  }
+
+  const staff = isStaffRole();
+  listEl.innerHTML = rows.map(r => {
+    const cnt = Number.isInteger(r.count) ? r.count : 1;
+    const id = esc(r.id);
+    const dateLabel = String(r.date || '').replace(/-/g, '/');
+    const grade = Number(r.grade) || 1;
+    const dl = r.done ? null : penaltyDeadlineInfo(r.date);
+    return `
+      <div class="pena-record-card${r.done ? ' is-done' : ''}">
+        <div class="pena-rec-head">
+          <span class="pena-rec-date">${esc(dateLabel)}</span>
+          <span class="grade-pill grade-${grade}">${grade}年</span>
+          <span class="pena-rec-name">${esc(r.name || '')}</span>
+          <span class="pena-rec-pts">＋${cnt}ペナ</span>
+        </div>
+        <div class="pena-rec-reason">${esc(r.reason || '')}</div>
+        <div class="pena-rec-foot">
+          <div class="pena-rec-meta">
+            <span class="pena-status-badge ${r.done ? 'done' : 'open'}">${r.done ? '消化済' : '未消化'}</span>
+            ${!r.done && dl ? `<span class="pena-deadline ${dl.cls}">${esc(dl.text)}</span>` : ''}
+            <span>${esc(penaltyShortDate(penaltyExpiryOf(r.date)))}に消えます</span>
+            ${r.createdBy ? `<span>記録: ${esc(r.createdBy)}</span>` : ''}
+          </div>
+          ${staff ? `
+            <div class="pena-rec-actions">
+              <button type="button" class="btn-action" data-pena-toggle-done="${id}">${r.done ? '未消化に戻す' : '消化済'}</button>
+              <button type="button" class="btn-action" data-pena-edit="${id}">編集</button>
+            </div>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function populatePenaltyMemberOptions() {
+  const dl = document.getElementById('penalty-member-options');
+  if (!dl) return;
+  const names = new Set();
+  OPEN_DAYS.forEach(d => { (masterConfig[d] || []).forEach(n => names.add(normName(n))); });
+  penaltyRecords.forEach(r => { if (r.name) names.add(normName(r.name)); });
+  dl.innerHTML = [...names].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ja'))
+    .map(n => `<option value="${esc(n)}"></option>`).join('');
+}
+
+function onPenaltyNameInput(val) {
+  if (editingPenaltyId) return;
+  const n = normName(val);
+  if (!n) return;
+  const latest = penaltyRecords.find(r => normName(r.name) === n);
+  if (latest && PENALTY_GRADES.includes(Number(latest.grade))) {
+    document.getElementById('pena-grade').value = String(latest.grade);
+  }
+}
+
+function setPenaltyReasonPreset(text) {
+  const input = document.getElementById('pena-reason');
+  if (!input) return;
+  input.value = text;
+  input.focus();
+}
+
+function openPenaltyModal(id = '') {
+  if (!requireStaff()) return;
+  editingPenaltyId = id || '';
+  populatePenaltyMemberOptions();
+  const existing = id ? penaltyRecords.find(r => r.id === id) : null;
+  document.getElementById('penalty-modal-title').textContent = existing ? 'ペナ記録を編集' : 'ペナを記録';
+  document.getElementById('pena-name').value = existing ? (existing.name || '') : '';
+  document.getElementById('pena-grade').value = existing ? String(existing.grade || 1) : '1';
+  document.getElementById('pena-count').value = existing ? String(existing.count || 1) : '1';
+  document.getElementById('pena-date').value = existing ? (existing.date || formatDate(new Date())) : formatDate(new Date());
+  document.getElementById('pena-reason').value = existing ? (existing.reason || '') : '';
+  document.getElementById('pena-done').checked = !!(existing && existing.done);
+  document.getElementById('pena-delete-btn').style.display = existing ? '' : 'none';
+  document.getElementById('penalty-modal').style.display = 'flex';
+}
+
+async function savePenalty() {
+  if (!requireStaff()) return;
+  const name = normName(document.getElementById('pena-name').value);
+  const grade = parseInt(document.getElementById('pena-grade').value, 10);
+  const count = Number(document.getElementById('pena-count').value.trim());
+  const date = document.getElementById('pena-date').value.trim();
+  const reason = document.getElementById('pena-reason').value.trim();
+  const done = document.getElementById('pena-done').checked;
+
+  if (!name || name.length > 30) { alert('対象メンバー名を1〜30文字で入力してください。'); return; }
+  if (!PENALTY_GRADES.includes(grade)) { alert('学年を選択してください。'); return; }
+  if (!Number.isInteger(count) || count < 1 || count > 20) { alert('ペナ数は1〜20の整数で入力してください。'); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { alert('発生日を入力してください。'); return; }
+  if (isPenaltyExpired(date)) { alert('ペナは受けた日から6か月で消えるため、6か月以上前の日付では記録できません。'); return; }
+  if (!reason || reason.length > 200) { alert('理由・内容を1〜200文字で入力してください。'); return; }
+
+  const now = Date.now();
+  const actor = normName(currentMemberName || '').slice(0, 30);
+  const existing = editingPenaltyId ? penaltyRecords.find(r => r.id === editingPenaltyId) : null;
+  const ref = existing ? doc(db, 'penalties', existing.id) : doc(collection(db, 'penalties'));
+  const data = {
+    name,
+    grade,
+    date,
+    count,
+    reason,
+    done,
+    doneAt: done ? (existing && existing.done && existing.doneAt ? existing.doneAt : now) : null,
+    createdAt: existing && existing.createdAt ? existing.createdAt : now,
+    updatedAt: now,
+    createdBy: existing && typeof existing.createdBy === 'string' ? existing.createdBy.slice(0, 30) : actor,
+    updatedBy: actor
+  };
+  try {
+    await setDoc(ref, data);
+  } catch (e) {
+    console.error('Penalty save failed:', e);
+    alert('ペナ記録の保存に失敗しました。もう一度お試しください。');
+    return;
+  }
+  closeModal('penalty-modal');
+  editingPenaltyId = '';
+  // 保存した記録の期間を表示に合わせる
+  penaltyQuarter = getPenaltyQuarterFromDate(date);
+  renderPenalty();
+}
+
+async function deletePenalty() {
+  if (!requireStaff() || !editingPenaltyId) return;
+  if (!(await askConfirm('このペナ記録を削除しますか？'))) return;
+  try {
+    await deleteDoc(doc(db, 'penalties', editingPenaltyId));
+  } catch (e) {
+    console.error('Penalty delete failed:', e);
+    alert('削除に失敗しました。もう一度お試しください。');
+    return;
+  }
+  editingPenaltyId = '';
+  closeModal('penalty-modal');
+}
+
+async function togglePenaltyDone(id) {
+  if (!requireStaff()) return;
+  const r = penaltyRecords.find(x => x.id === id);
+  if (!r) return;
+  const now = Date.now();
+  const nextDone = !r.done;
+  const actor = normName(currentMemberName || '').slice(0, 30);
+  try {
+    await setDoc(doc(db, 'penalties', id), {
+      name: normName(r.name),
+      grade: Number(r.grade) || 1,
+      date: r.date,
+      count: Number.isInteger(r.count) ? r.count : 1,
+      reason: r.reason,
+      done: nextDone,
+      doneAt: nextDone ? now : null,
+      createdAt: r.createdAt || now,
+      updatedAt: now,
+      createdBy: typeof r.createdBy === 'string' ? r.createdBy.slice(0, 30) : actor,
+      updatedBy: actor
+    });
+  } catch (e) {
+    console.error('Penalty toggle failed:', e);
+    alert('状態の更新に失敗しました。もう一度お試しください。');
+  }
+}
+
+async function toggleCohortDone(grade) {
+  if (!requireStaff()) return;
+  const key = `${quarterKeyOf(penaltyQuarter.fy, penaltyQuarter.q)}_${grade}`;
+  const nextDone = { ...penaltyCohortDone };
+  if (nextDone[key]) delete nextDone[key];
+  else nextDone[key] = true;
+  try {
+    await setDoc(doc(db, 'config', 'penalty'), {
+      borders: penaltyBorders,
+      cohortDone: nextDone,
+      updatedAt: Date.now(),
+      updatedBy: normName(currentMemberName || '').slice(0, 30)
+    });
+  } catch (e) {
+    console.error('Cohort done save failed:', e);
+    alert('状態の更新に失敗しました。もう一度お試しください。');
+  }
+}
+
+function openPenaltySettings() {
+  if (!requireStaff()) return;
+  PENALTY_GRADES.forEach(g => {
+    document.getElementById(`pena-border-${g}`).value = String(penaltyBorders[String(g)]);
+  });
+  document.getElementById('penalty-settings-modal').style.display = 'flex';
+}
+
+async function savePenaltySettings() {
+  if (!requireStaff()) return;
+  const nextBorders = {};
+  for (const g of PENALTY_GRADES) {
+    const raw = document.getElementById(`pena-border-${g}`).value.trim();
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1 || n > 50) {
+      alert(`${g}年生のボーダーラインは1〜50の整数で入力してください。`);
+      return;
+    }
+    nextBorders[String(g)] = n;
+  }
+  try {
+    await setDoc(doc(db, 'config', 'penalty'), {
+      borders: nextBorders,
+      cohortDone: penaltyCohortDone,
+      updatedAt: Date.now(),
+      updatedBy: normName(currentMemberName || '').slice(0, 30)
+    });
+  } catch (e) {
+    console.error('Penalty settings save failed:', e);
+    alert('ボーダーラインの保存に失敗しました。もう一度お試しください。');
+    return;
+  }
+  closeModal('penalty-settings-modal');
+  alert('ボーダーラインを保存しました。');
+}
+
+/* ---------- 従来の書き方でテキスト書き出し（LINE等に貼る用） ---------- */
+const PENALTY_EXPORT_RULE = 'ペナルティーを受けた場合、その日から2週間以内にペナルティーの量に応じた反省文、ランニング等を実行し、各主将に提出すること。';
+
+function buildPenaltyExportText(onlyOpen) {
+  const meta = quarterMeta(penaltyQuarter.fy, penaltyQuarter.q);
+  let members = buildPenaltyMemberSummaries(getScopedPenaltyRecords(meta));
+  if (onlyOpen) members = members.filter(m => m.openCount > 0);
+  const lines = [
+    PENALTY_EXPORT_RULE,
+    '',
+    `1年${penaltyBorders['1']}ペナ、2年${penaltyBorders['2']}ペナ、3年${penaltyBorders['3']}ペナ`
+  ];
+  [1, 2, 3].forEach(level => {
+    const group = members
+      .filter(m => m.tier.level === level)
+      .sort((a, b) => a.grade - b.grade || (a.items[0]?.date || '').localeCompare(b.items[0]?.date || ''));
+    if (!group.length) return;
+    lines.push('', individualPenaltyTier(level).exportHeading);
+    group.forEach(m => {
+      lines.push(`${m.name} ${m.items.map(penaltyItemText).join('、')}`);
+    });
+  });
+  if (!members.length) lines.push('', '（該当するペナルティはありません）');
+  return lines.join('\n');
+}
+
+function refreshPenaltyExport() {
+  const onlyOpen = document.getElementById('pena-export-only-open').checked;
+  document.getElementById('pena-export-text').value = buildPenaltyExportText(onlyOpen);
+}
+
+function openPenaltyExport() {
+  const meta = quarterMeta(penaltyQuarter.fy, penaltyQuarter.q);
+  document.getElementById('pena-export-scope').textContent =
+    penaltyScope === 'all' ? '対象：全期間' : `対象：${meta.title}`;
+  refreshPenaltyExport();
+  document.getElementById('penalty-export-modal').style.display = 'flex';
+}
+
+async function copyPenaltyExport() {
+  const ta = document.getElementById('pena-export-text');
+  const text = ta.value;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    ta.focus();
+    ta.select();
+    try { document.execCommand('copy'); } catch (e2) { alert('コピーできませんでした。テキストを長押しして選択・コピーしてください。'); return; }
+  }
+  const btn = document.getElementById('pena-export-copy-btn');
+  if (btn) {
+    btn.textContent = 'コピーしました';
+    setTimeout(() => { btn.textContent = 'コピーする'; }, 1600);
+  }
+}
+
+/* ---------- 従来の書き方のテキストを取り込む（admin / 幹部） ----------
+   「1ペナ 反省文」などの見出しは段階の確認用（各行の 理由+日付 1つ = 1ペナ として登録）。
+   名前のない行（「　　オークラ遅刻10/31」など）は直前の人の続きとして扱う。 */
+let penaltyImportPeople = []; // [{ name, grade, done, tierCount, items: [{ reason, date, dup }] }]
+let penaltyImportErrors = [];
+
+const PENA_IMPORT_DATE_RE = /(\d{1,2})\s*[\/月]\s*(\d{1,2})日?/;
+
+function penaltyImportDate(month, day, fy) {
+  const y = month >= 4 ? fy : fy + 1;
+  const d = new Date(y, month - 1, day);
+  if (d.getFullYear() !== y || d.getMonth() !== month - 1 || d.getDate() !== day) return '';
+  return formatDate(d);
+}
+
+function parsePenaltyImportText(text, fy) {
+  const people = new Map();
+  const errors = [];
+  let tierCount = 0;
+  let last = null;
+
+  String(text || '').split(/\r?\n/).forEach(raw => {
+    const line = raw.normalize('NFKC');
+    const t = line.trim();
+    if (!t) return;
+    const hasDate = PENA_IMPORT_DATE_RE.test(t);
+    if (!hasDate) {
+      const h = /^(\d+)\s*ペナ/.exec(t);
+      if (h) tierCount = parseInt(h[1], 10);
+      return; // 説明文・ボーダーラインの行などは読み飛ばす
+    }
+
+    const firstToken = t.split(/\s+/)[0];
+    const indented = /^(\s{2,}|\t)/.test(line);
+    let person;
+    let rest;
+    if ((indented || PENA_IMPORT_DATE_RE.test(firstToken)) && last) {
+      person = last;
+      rest = t;
+    } else if (PENA_IMPORT_DATE_RE.test(firstToken)) {
+      errors.push(t);
+      return;
+    } else {
+      const name = normName(firstToken).slice(0, 30);
+      if (!people.has(name)) {
+        people.set(name, { name, grade: '', done: false, tierCount, items: [] });
+      }
+      person = people.get(name);
+      rest = t.slice(firstToken.length);
+    }
+    last = person;
+
+    const re = new RegExp(PENA_IMPORT_DATE_RE.source, 'g');
+    let m;
+    let pos = 0;
+    let prevReason = '';
+    let found = 0;
+    while ((m = re.exec(rest))) {
+      let reason = rest.slice(pos, m.index).replace(/^[\s、,，・/]+|[\s、,，・]+$/g, '');
+      pos = re.lastIndex;
+      if (!reason) reason = prevReason; // 「遅刻7/11、7/18」のように理由が省略された日付
+      const date = penaltyImportDate(parseInt(m[1], 10), parseInt(m[2], 10), fy);
+      if (!reason || !date) { errors.push(t); continue; }
+      prevReason = reason;
+      person.items.push({ reason: reason.slice(0, 200), date, dup: false });
+      found++;
+    }
+    if (!found) errors.push(t);
+  });
+
+  return { people: [...people.values()].filter(p => p.items.length), errors };
+}
+
+function openPenaltyImport() {
+  if (!requireStaff()) return;
+  const fyInput = document.getElementById('pena-import-fy');
+  fyInput.value = String(getPenaltyQuarterFromDate(formatDate(new Date())).fy);
+  penaltyImportPeople = [];
+  penaltyImportErrors = [];
+  renderPenaltyImportPreview();
+  document.getElementById('penalty-import-modal').style.display = 'flex';
+}
+
+function parsePenaltyImport() {
+  const text = document.getElementById('pena-import-text').value;
+  const fy = parseInt(document.getElementById('pena-import-fy').value, 10);
+  if (!Number.isInteger(fy) || fy < 2000 || fy > 2100) { alert('年度を正しく入力してください。'); return; }
+  const { people, errors } = parsePenaltyImportText(text, fy);
+  // 学年は既存の記録から引き継ぐ。同じ名前・日付・理由の記録が既にあれば重複として取り込まない
+  people.forEach(p => {
+    const latest = penaltyRecords.find(r => normName(r.name) === p.name);
+    if (latest && PENALTY_GRADES.includes(Number(latest.grade))) p.grade = String(latest.grade);
+    p.items.forEach(it => {
+      it.expired = isPenaltyExpired(it.date);
+      it.dup = it.expired || penaltyRecords.some(r => normName(r.name) === p.name && r.date === it.date && normName(r.reason) === normName(it.reason));
+    });
+  });
+  penaltyImportPeople = people;
+  penaltyImportErrors = errors;
+  renderPenaltyImportPreview();
+  if (!people.length) alert('記録を読み取れませんでした。「名前 理由日付」の形式になっているか確認してください。');
+}
+
+function renderPenaltyImportPreview() {
+  const box = document.getElementById('pena-import-preview');
+  const saveBtn = document.getElementById('pena-import-save-btn');
+  if (!box) return;
+  if (!penaltyImportPeople.length) {
+    box.innerHTML = '';
+    box.style.display = 'none';
+    if (saveBtn) saveBtn.disabled = true;
+    return;
+  }
+  box.style.display = '';
+  const newCount = penaltyImportPeople.reduce((s, p) => s + p.items.filter(it => !it.dup).length, 0);
+  const dupCount = penaltyImportPeople.reduce((s, p) => s + p.items.filter(it => it.dup).length, 0);
+  const rows = penaltyImportPeople.map((p, i) => {
+    const warn = p.tierCount && p.tierCount !== p.items.length
+      ? `<div class="pena-import-warn">見出しは${p.tierCount}ペナですが、${p.items.length}件読み取りました</div>`
+      : '';
+    const items = p.items.map(it =>
+      `<li class="${it.dup ? 'is-dup' : ''}">${esc(penaltyShortDate(it.date))} ${esc(it.reason)}${it.expired ? '（6か月経過のためスキップ）' : it.dup ? '（登録済のためスキップ）' : ''}</li>`
+    ).join('');
+    return `
+      <div class="pena-import-row">
+        <div class="pena-import-row-head">
+          <span class="pena-import-name">${esc(p.name)}</span>
+          <select data-import-grade="${i}" class="${p.grade ? '' : 'is-empty'}">
+            <option value="" ${p.grade ? '' : 'selected'}>学年</option>
+            <option value="1" ${p.grade === '1' ? 'selected' : ''}>1年</option>
+            <option value="2" ${p.grade === '2' ? 'selected' : ''}>2年</option>
+            <option value="3" ${p.grade === '3' ? 'selected' : ''}>3年</option>
+          </select>
+          <label class="pena-import-done"><input type="checkbox" data-import-done="${i}" ${p.done ? 'checked' : ''}>消化済</label>
+        </div>
+        <ul class="pena-import-items">${items}</ul>
+        ${warn}
+      </div>`;
+  }).join('');
+  const errHtml = penaltyImportErrors.length
+    ? `<div class="pena-import-errors"><strong>読み取れなかった行（取り込まれません）</strong>${penaltyImportErrors.map(e => `<div>${esc(e)}</div>`).join('')}</div>`
+    : '';
+  box.innerHTML = `
+    <div class="pena-import-summary">${penaltyImportPeople.length}人・${newCount}件を取り込みます${dupCount ? `（6か月経過・登録済の ${dupCount}件はスキップ）` : ''}</div>
+    <div class="pena-import-bulk">
+      学年が未選択の人をまとめて：
+      <button type="button" class="pena-chip" data-import-bulk-grade="1">1年</button>
+      <button type="button" class="pena-chip" data-import-bulk-grade="2">2年</button>
+      <button type="button" class="pena-chip" data-import-bulk-grade="3">3年</button>
+    </div>
+    ${rows}
+    ${errHtml}`;
+  if (saveBtn) saveBtn.disabled = newCount === 0;
+}
+
+async function savePenaltyImport() {
+  if (!requireStaff()) return;
+  const targets = penaltyImportPeople.filter(p => p.items.some(it => !it.dup));
+  if (!targets.length) { alert('取り込む記録がありません。'); return; }
+  const missing = targets.filter(p => !PENALTY_GRADES.includes(Number(p.grade)));
+  if (missing.length) {
+    alert(`学年を選んでください：${missing.map(p => p.name).join('、')}`);
+    return;
+  }
+  const records = [];
+  targets.forEach(p => p.items.forEach(it => { if (!it.dup) records.push({ p, it }); }));
+  if (!(await askConfirm(`${targets.length}人・${records.length}件のペナ記録を登録しますか？`))) return;
+
+  const now = Date.now();
+  const actor = normName(currentMemberName || '').slice(0, 30);
+  try {
+    for (let i = 0; i < records.length; i += 400) {
+      const batch = writeBatch(db);
+      records.slice(i, i + 400).forEach(({ p, it }, j) => {
+        batch.set(doc(collection(db, 'penalties')), {
+          name: p.name,
+          grade: Number(p.grade),
+          date: it.date,
+          count: 1,
+          reason: it.reason,
+          done: !!p.done,
+          doneAt: p.done ? now : null,
+          createdAt: now + i + j, // 同じ日の記録の並び順を保つ
+          updatedAt: now,
+          createdBy: actor,
+          updatedBy: actor
+        });
+      });
+      await batch.commit();
+    }
+  } catch (e) {
+    console.error('Penalty import failed:', e);
+    alert('取り込みに失敗しました。もう一度お試しください。');
+    return;
+  }
+  closeModal('penalty-import-modal');
+  document.getElementById('pena-import-text').value = '';
+  penaltyImportPeople = [];
+  penaltyImportErrors = [];
+  penaltyScope = 'all';
+  penaltyTab = 'member';
+  renderPenalty();
+  alert(`${records.length}件のペナ記録を取り込みました。`);
+}
+
+const penaImportPreviewEl = document.getElementById('pena-import-preview');
+if (penaImportPreviewEl) {
+  penaImportPreviewEl.addEventListener('change', e => {
+    const g = e.target.closest('[data-import-grade]');
+    if (g) {
+      const p = penaltyImportPeople[Number(g.dataset.importGrade)];
+      if (p) { p.grade = g.value; g.classList.toggle('is-empty', !g.value); }
+      return;
+    }
+    const d = e.target.closest('[data-import-done]');
+    if (d) {
+      const p = penaltyImportPeople[Number(d.dataset.importDone)];
+      if (p) p.done = d.checked;
+    }
+  });
+  penaImportPreviewEl.addEventListener('click', e => {
+    const b = e.target.closest('[data-import-bulk-grade]');
+    if (!b) return;
+    penaltyImportPeople.forEach(p => { if (!p.grade) p.grade = b.dataset.importBulkGrade; });
+    renderPenaltyImportPreview();
+  });
+}
+
 /* ============ イベント委譲（inline onclick を廃止してXSS/引用符問題を回避） ============ */
+const penaltyViewEl = document.getElementById('penalty-view');
+if (penaltyViewEl) {
+  penaltyViewEl.addEventListener('click', e => {
+    const cohortBtn = e.target.closest('button[data-cohort-toggle]');
+    if (cohortBtn) { toggleCohortDone(Number(cohortBtn.dataset.cohortToggle)); return; }
+    const memberCard = e.target.closest('[data-pena-member]');
+    if (memberCard) { filterPenaltyByMember(memberCard.dataset.penaMember); return; }
+    const doneBtn = e.target.closest('button[data-pena-toggle-done]');
+    if (doneBtn) { togglePenaltyDone(doneBtn.dataset.penaToggleDone); return; }
+    const editBtn = e.target.closest('button[data-pena-edit]');
+    if (editBtn) { openPenaltyModal(editBtn.dataset.penaEdit); }
+  });
+}
 const dayTabsEl = document.getElementById('day-tabs');
 if (dayTabsEl) {
   dayTabsEl.addEventListener('click', e => {
@@ -3289,6 +4293,10 @@ Object.assign(window, {
   switchView, showTab, showSwitcher, enterApp, toggleClosedDay, changeCalendarMonth, onCalendarDateClick,
   changePracticeMonth, openPracticeEditor, onPracticePhotoSelected, removePracticePhoto, savePractice, deletePractice,
   closePracticeComments, sendPracticeComment,
+  changePenaltyQuarter, switchPenaltyTab, setPenaltyScope, setPenaltyStatusFilter, setPenaltyGradeFilter,
+  clearPenaltyMemberFilter, openPenaltyModal, savePenalty, deletePenalty, onPenaltyNameInput,
+  setPenaltyReasonPreset, openPenaltySettings, savePenaltySettings,
+  openPenaltyExport, refreshPenaltyExport, copyPenaltyExport, openPenaltyImport, parsePenaltyImport, savePenaltyImport,
   toggleExtensionMode, submitExtensionRequest, openAllHistory, showSignup, showLogin, handleSignup, openRolesModal, changeUserRole, sendPasswordResetEmailForUser, deleteUserAccount, toggleUserDetail,
   addMasterMember, removeMasterMember,
   renderMyShift, openQuickRescheduleModal, toggleQuickExtensionMode, submitQuickExtension, selectQuickTargetDate, onQuickCustomDateSelect, confirmQuickReschedule,
